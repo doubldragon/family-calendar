@@ -74,6 +74,17 @@ if [ -f "$CMDLINE" ] && ! grep -q "vc4.force_hotplug" "$CMDLINE"; then
   echo "Added vc4.force_hotplug=$port_mask to $CMDLINE (backup: $CMDLINE.bak)."
 fi
 
+step "Wi-Fi: turn off power saving (keeps $(hostname).local reachable)"
+# NetworkManager turns Wi-Fi power saving on by default. While the radio dozes, the Pi can
+# stop answering mDNS lookups, so <hostname>.local stops resolving. Takes effect on reboot.
+if [ -d /etc/NetworkManager/conf.d ]; then
+  printf '[connection]\nwifi.powersave = 2\n' \
+    | sudo tee /etc/NetworkManager/conf.d/family-calendar-wifi-powersave.conf >/dev/null
+  sudo iw dev wlan0 set power_save off 2>/dev/null || true   # also now, without dropping SSH
+else
+  echo "NetworkManager not found: turn off Wi-Fi power saving by hand if .local stops resolving."
+fi
+
 step "Kiosk: open the display full screen at login"
 mkdir -p "$HOME/.config/autostart"
 cat > "$HOME/.config/autostart/family-calendar-kiosk.desktop" <<DESKTOP
