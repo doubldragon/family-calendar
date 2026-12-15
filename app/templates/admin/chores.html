@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Chores{% endblock %}
+
+{% macro person(m) -%}
+<span class="pill" style="background: {{ m.color }}; color: {{ text_color_for(m.color) }}">{{ m.name }}</span>
+{%- endmacro %}
+
+{% macro day_label(d) -%}
+{% if d == today %}Today{% else %}{{ d.strftime("%a %b ") }}{{ d.day }}{% endif %}
+{%- endmacro %}
+
+{% macro actions(c) -%}
+{%- set msg = "Delete " ~ c.name ~ ((" on " ~ c.date.strftime("%a %b ") ~ c.date.day) if c.date else "") ~ "?" -%}
+<a href="{{ url_for('admin.edit_chore', chore_id=c.id) }}">Edit</a>
+<form method="post" action="{{ url_for('admin.delete_chore', chore_id=c.id) }}" class="inline"
+      onsubmit='return confirm({{ msg | tojson }})'>
+  <button class="link danger">Delete</button>
+</form>
+{%- endmacro %}
+
+{% block content %}
+<h1>Chores</h1>
+
+<section class="card">
+  <h2>Add a chore</h2>
+  {% include "admin/_chore_form.html" %}
+</section>
+
+<section class="card">
+  <h2>Rotating chores</h2>
+  {% if rotating %}
+  <ul class="rows">
+    {% for c in rotating %}
+    <li class="row chore-row">
+      <div class="grow">
+        <div><strong>{{ c.name }}</strong> <span class="muted">· {{ c.schedule }}</span></div>
+        <div class="turns">
+          {% for day, m in c.upcoming %}
+          <span class="turn"><span class="muted">{{ day_label(day) }}</span> {{ person(m) }}</span>
+          {% endfor %}
+        </div>
+      </div>
+      {{ actions(c) }}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">None yet.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Specific-date chores</h2>
+  {% if upcoming_dated %}
+  <ul class="rows">
+    {% for c in upcoming_dated %}
+    <li class="row chore-row">
+      <span class="date-tag">{{ day_label(c.date) }}</span>
+      <div class="grow"><strong>{{ c.name }}</strong>
+        <div class="turns">{% for m in c.assignees %}{{ person(m) }} {% endfor %}</div>
+      </div>
+      {{ actions(c) }}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">Nothing coming up.</p>
+  {% endif %}
+
+  {% if past_dated %}
+  <details class="past">
+    <summary>Past ({{ past_dated | length }})</summary>
+    <ul class="rows">
+      {% for c in past_dated %}
+      <li class="row chore-row">
+        <span class="date-tag">{{ day_label(c.date) }}</span>
+        <div class="grow"><strong>{{ c.name }}</strong>
+          <div class="turns">{% for m in c.assignees %}{{ person(m) }} {% endfor %}</div>
+        </div>
+        {{ actions(c) }}
+      </li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</section>
+{% endblock %}

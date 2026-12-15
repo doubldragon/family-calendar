@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Set PIN{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Welcome</h1>
+  <p>Choose a PIN (4–8 digits). Anyone on your network who wants to change members, calendars or chores will need it.</p>
+  <form method="post">
+    <label>PIN
+      <input name="pin" type="password" inputmode="numeric" pattern="\d{4,8}" autocomplete="new-password" required autofocus>
+    </label>
+    <label>Confirm PIN
+      <input name="confirm" type="password" inputmode="numeric" pattern="\d{4,8}" autocomplete="new-password" required>
+    </label>
+    <button class="primary">Set PIN</button>
+  </form>
+</section>
+{% endblock %}

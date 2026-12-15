@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Edit {{ calendar.name }}{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('admin.calendars') }}">← Calendars</a></p>
+<section class="card">
+  <h1>Edit {{ calendar.name }}</h1>
+  {% set editing = true %}
+  {% include "admin/_calendar_form.html" %}
+</section>
+{% endblock %}

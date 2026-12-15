@@ -1,0 +1,24 @@
+# Family Calendar settings.
+# This file lives in the data folder (~/family-calendar-data/settings.toml on the Pi)
+# and is never overwritten by updates. Restart the app after editing:
+#   sudo systemctl restart family-calendar
+# Any setting left out falls back to its built-in default.
+
+# Percent of the screen width used by the calendar (the chore list gets the rest).
+calendar_width_pct = 75
+
+# Weeks shown on the calendar (2-8). The top row is always the current week.
+calendar_weeks = 5
+
+# Monitor turns off at screen_off and back on at screen_on (24-hour HH:MM).
+screen_off = "23:00"
+screen_on = "06:30"
+
+# Weather units: "fahrenheit" or "celsius". (The location is set on the admin Weather page.)
+weather_units = "fahrenheit"
+
+# How different two members' colors must be (CIEDE2000 delta E). Higher = stricter.
+color_min_distance = 20
+
+# How often to re-download calendar (ICS) feeds, in minutes.
+calendar_refresh_minutes = 15

@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Family members{% endblock %}
+{% block content %}
+<h1>Family members</h1>
+
+<section class="card">
+  <h2>Add a member</h2>
+  {% include "admin/_member_form.html" %}
+</section>
+
+<section class="card">
+  <h2>Members</h2>
+  {% if members %}
+  <ul class="rows">
+    {% for m in members %}
+    <li class="row">
+      <span class="swatch" style="background: {{ m.color }}"></span>
+      <span class="grow">{{ m.name }}{% if m.birthday %} <span class="muted">· 🎂 {{ m.birthday | birthday }}</span>{% endif %}</span>
+      <form method="post" action="{{ url_for('admin.move_member', member_id=m.id) }}" class="inline">
+        <button name="direction" value="up" class="icon" title="Move up" {% if loop.first %}disabled{% endif %}>▲</button>
+        <button name="direction" value="down" class="icon" title="Move down" {% if loop.last %}disabled{% endif %}>▼</button>
+      </form>
+      <a href="{{ url_for('admin.edit_member', member_id=m.id) }}">Edit</a>
+      <a class="danger" href="{{ url_for('admin.delete_member', member_id=m.id) }}">Delete</a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">No members yet. Add the first one above.</p>
+  {% endif %}
+</section>
+{% endblock %}

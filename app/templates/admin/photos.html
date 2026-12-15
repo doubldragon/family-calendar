@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Photos{% endblock %}
+{% block content %}
+<h1>Photos</h1>
+<p class="muted">Photos from these shared albums play as a slideshow at the bottom of the chore column.</p>
+
+<section class="card">
+  <h2>Add an album</h2>
+  {% set editing = false %}
+  {% include "admin/_album_form.html" %}
+</section>
+
+<section class="card">
+  <h2>Albums</h2>
+  {% if albums %}
+  <ul class="rows">
+    {% for a in albums %}
+    <li class="row stack-actions {% if not a.enabled %}is-disabled{% endif %}">
+      <div class="grow">
+        <div><strong>{{ a.name }}</strong>
+          <span class="muted">· {{ "iCloud" if a.provider == "icloud" else "Google Photos" }}{% if not a.enabled %} · hidden{% endif %}</span></div>
+        <div class="muted small-text">{{ display_url(a.url) }}</div>
+        {% if a.last_error %}<div class="cal-error">⚠ {{ a.last_error }}</div>{% endif %}
+        <div class="muted small-text">
+          {% if a.last_fetched %}Checked {{ a.last_fetched | ago }} ·
+            {{ a.photo_count }} photo{{ "s" if a.photo_count != 1 }} · {{ a.cached_count }} on the Pi
+            {% if a.skipped_videos %}· {{ a.skipped_videos }} video{{ "s" if a.skipped_videos != 1 }} skipped{% endif %}
+          {% else %}Not loaded yet{% endif %}
+        </div>
+      </div>
+      <form method="post" action="{{ url_for('admin.refresh_album', album_id=a.id) }}" class="inline">
+        <button class="link">Refresh</button>
+      </form>
+      <a href="{{ url_for('admin.edit_album', album_id=a.id) }}">Edit</a>
+      <form method="post" action="{{ url_for('admin.delete_album', album_id=a.id) }}" class="inline"
+            onsubmit='return confirm({{ ("Delete the album " ~ a.name ~ "? Its photos are removed from the display (not from iCloud or Google).") | tojson }})'>
+        <button class="link danger">Delete</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="muted small-text">Albums are checked for new and removed photos every hour. Each photo is
+    downloaded when it's due on the display, and the Pi keeps the {{ cache_size }} most recently shown
+    so the slideshow keeps going without internet.</p>
+  {% else %}
+  <p class="muted">None yet. With no albums the slideshow is hidden and the chores use the whole column.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Slideshow</h2>
+  <form method="post" action="{{ url_for('admin.photo_interval') }}" class="interval-form">
+    <label>Change photo every
+      <span class="input-row">
+        <input name="minutes" type="number" min="{{ min_interval }}" max="{{ max_interval }}" step="1"
+               value="{{ interval }}" required class="minutes-input"> <span class="unit">minutes</span>
+        <button class="button">Save</button>
+      </span>
+    </label>
+  </form>
+</section>
+{% endblock %}

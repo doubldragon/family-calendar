@@ -1,0 +1,196 @@
+"""SQLite connection handling and numbered schema migrations.
+
+The schema version is stored in SQLite's built-in `PRAGMA user_version`.
+To change the schema, append a new SQL string to MIGRATIONS; never edit old ones.
+"""
+
+import sqlite3
+
+from flask import current_app, g
+
+MIGRATIONS = [
+    # 1: initial schema
+    """
+    CREATE TABLE members (
+        id          INTEGER PRIMARY KEY,
+        name        TEXT NOT NULL,
+        color       TEXT NOT NULL,              -- '#rrggbb'
+        sort_order  INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE calendars (
+        id            INTEGER PRIMARY KEY,
+        name          TEXT NOT NULL,
+        url           TEXT NOT NULL,
+        member_id     INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        enabled       INTEGER NOT NULL DEFAULT 1,
+        last_fetched  TEXT,                     -- ISO timestamp
+        last_error    TEXT
+    );
+
+    CREATE TABLE events_cache (
+        id           INTEGER PRIMARY KEY,
+        calendar_id  INTEGER NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+        uid          TEXT,
+        start        TEXT NOT NULL,             -- ISO date or datetime
+        end          TEXT,
+        all_day      INTEGER NOT NULL DEFAULT 0,
+        summary      TEXT
+    );
+    CREATE INDEX idx_events_start ON events_cache(start);
+
+    CREATE TABLE chores (
+        id          INTEGER PRIMARY KEY,
+        name        TEXT NOT NULL,
+        cyclical    INTEGER NOT NULL DEFAULT 0,
+        weekdays    TEXT,                       -- cyclical only: CSV of 0-6, Monday = 0
+        start_date  TEXT,                       -- cyclical only: rotation anchor (ISO date)
+        active      INTEGER NOT NULL DEFAULT 1
+    );
+
+    CREATE TABLE chore_dates (                  -- non-cyclical only
+        chore_id  INTEGER NOT NULL REFERENCES chores(id) ON DELETE CASCADE,
+        date      TEXT NOT NULL,                -- ISO date
+        PRIMARY KEY (chore_id, date)
+    );
+
+    CREATE TABLE chore_assignees (
+        chore_id   INTEGER NOT NULL REFERENCES chores(id) ON DELETE CASCADE,
+        member_id  INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        position   INTEGER NOT NULL,            -- rotation order
+        PRIMARY KEY (chore_id, member_id)
+    );
+
+    CREATE TABLE settings (
+        key    TEXT PRIMARY KEY,
+        value  TEXT
+    );
+    """,
+    # 2: specific-date chores are one entry per date; rotating chores get a "next up" offset
+    """
+    ALTER TABLE chores ADD COLUMN date TEXT;              -- non-cyclical only: ISO date
+    ALTER TABLE chores ADD COLUMN rotation_offset INTEGER NOT NULL DEFAULT 0;
+    DROP TABLE chore_dates;
+    """,
+    # 3: shared calendars (no member, own color). SQLite can't relax NOT NULL in place,
+    #    so the table is rebuilt. migrate() turns foreign keys off while this runs.
+    """
+    CREATE TABLE calendars_new (
+        id            INTEGER PRIMARY KEY,
+        name          TEXT NOT NULL,
+        url           TEXT NOT NULL,
+        member_id     INTEGER REFERENCES members(id) ON DELETE CASCADE,  -- NULL = shared
+        color         TEXT,                     -- shared calendars only: '#rrggbb'
+        enabled       INTEGER NOT NULL DEFAULT 1,
+        last_fetched  TEXT,                     -- ISO timestamp of last successful fetch
+        last_error    TEXT,
+        CHECK (member_id IS NOT NULL OR color IS NOT NULL)
+    );
+    INSERT INTO calendars_new (id, name, url, member_id, enabled, last_fetched, last_error)
+        SELECT id, name, url, member_id, enabled, last_fetched, last_error FROM calendars;
+    DROP TABLE calendars;
+    ALTER TABLE calendars_new RENAME TO calendars;
+    """,
+    # 4: photo slideshow from shared albums (iCloud / Google Photos)
+    """
+    CREATE TABLE photo_albums (
+        id              INTEGER PRIMARY KEY,
+        name            TEXT NOT NULL,
+        url             TEXT NOT NULL,
+        provider        TEXT NOT NULL,          -- 'icloud' | 'google'
+        enabled         INTEGER NOT NULL DEFAULT 1,
+        last_fetched    TEXT,                   -- ISO timestamp of last successful listing
+        last_error      TEXT,
+        remote_count    INTEGER NOT NULL DEFAULT 0,   -- photos in the album (capped)
+        skipped_videos  INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE photos (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,   -- never reused: /photos/<id>.jpg is cached
+        album_id   INTEGER NOT NULL REFERENCES photo_albums(id) ON DELETE CASCADE,
+        remote_id  TEXT NOT NULL,
+        filename   TEXT NOT NULL,               -- under <data dir>/photos/<album_id>/
+        width      INTEGER,
+        height     INTEGER,
+        taken_at   TEXT,
+        UNIQUE (album_id, remote_id)
+    );
+    """,
+    # 5: photos are fetched on demand. Rows list every photo in an album; filename is set
+    #    only while the photo is in the small local cache.
+    """
+    ALTER TABLE photo_albums ADD COLUMN server TEXT;   -- iCloud: base URL of the album's server
+    CREATE TABLE photos_new (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,   -- never reused: /photos/<id>.jpg is cached
+        album_id   INTEGER NOT NULL REFERENCES photo_albums(id) ON DELETE CASCADE,
+        remote_id  TEXT NOT NULL,
+        key        TEXT NOT NULL DEFAULT '',            -- iCloud: version checksum; Google: image URL
+        filename   TEXT,                                -- NULL unless cached under <data dir>/photos/<album_id>/
+        width      INTEGER,
+        height     INTEGER,
+        taken_at   TEXT,
+        last_used  TEXT,                                -- when the display last asked for it
+        UNIQUE (album_id, remote_id)
+    );
+    INSERT INTO photos_new (id, album_id, remote_id, filename, width, height, taken_at)
+        SELECT id, album_id, remote_id, filename, width, height, taken_at FROM photos;
+    DROP TABLE photos;
+    ALTER TABLE photos_new RENAME TO photos;
+    """,
+    # 6: member birthdays (shown on the calendar; the header greets them on the day)
+    """
+    ALTER TABLE members ADD COLUMN birthday TEXT;          -- ISO date of birth, or NULL
+    """,
+]
+
+
+def connect(path) -> sqlite3.Connection:
+    conn = sqlite3.connect(path, detect_types=0)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    return conn
+
+
+def migrate(conn: sqlite3.Connection) -> int:
+    """Apply any pending migrations. Returns the resulting schema version.
+
+    Foreign keys are off while migrating so table rebuilds don't cascade-delete
+    child rows; integrity is checked before re-enabling them.
+    """
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version >= len(MIGRATIONS):
+        return version
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        for number, sql in enumerate(MIGRATIONS[version:], start=version + 1):
+            conn.executescript(f"BEGIN;\n{sql}\nPRAGMA user_version = {number};\nCOMMIT;")
+            version = number
+        problems = conn.execute("PRAGMA foreign_key_check").fetchall()
+        if problems:
+            raise RuntimeError(f"Foreign key problems after migration: {problems[:5]}")
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+    return version
+
+
+def get_db() -> sqlite3.Connection:
+    """Connection for the current request (opened on first use)."""
+    if "db" not in g:
+        g.db = connect(current_app.config["DATABASE"])
+    return g.db
+
+
+def close_db(_exc=None):
+    conn = g.pop("db", None)
+    if conn is not None:
+        conn.close()
+
+
+def init_app(app):
+    with connect(app.config["DATABASE"]) as conn:
+        migrate(conn)
+    app.teardown_appcontext(close_db)

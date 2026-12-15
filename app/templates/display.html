@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Family Calendar</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/display.css') }}">
+  <style>:root { --cal-width: {{ calendar_width_pct }}%; }</style>
+</head>
+<body>
+  <div class="screen" id="screen">
+    <section class="cal">
+      <header class="cal-head">
+        <h1 id="today"></h1>
+        <div class="clock" id="time"></div>
+      </header>
+      <div class="dow">
+        <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+      </div>
+      <div class="weeks" id="weeks"></div>
+    </section>
+    <aside class="side">
+      <section class="weather" id="weather" hidden></section>
+      <h2>Today's Chores</h2>
+      <div class="chores" id="chores"></div>
+      <section class="photo" id="photo" hidden></section>
+    </aside>
+    <div class="status" id="status" hidden>Can't reach the server. Showing the last update.</div>
+  </div>
+  <script>
+    window.DISPLAY = {
+      apiUrl: {{ url_for('display.api_display') | tojson }},
+      refreshSeconds: {{ refresh_seconds | tojson }},
+      photoSeconds: {{ photo_seconds | tojson }},
+      themePreview: {{ theme_preview | tojson }},
+      dev: {{ dev | tojson }},
+    };
+  </script>
+  <script src="{{ url_for('static', filename='js/display.js') }}"></script>
+</body>
+</html>

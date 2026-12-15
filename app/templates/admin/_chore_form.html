@@ -1,0 +1,75 @@
+{# Shared add/edit chore form.
+   Needs: form, picker_members, weekday_names, editing (chore or None), has_members #}
+{% if not has_members %}
+<p class="muted">Add <a href="{{ url_for('admin.members') }}">family members</a> first.</p>
+{% else %}
+<form method="post" class="chore-form">
+  <label>Chore
+    <input name="name" value="{{ form.name }}" maxlength="60" required placeholder="e.g. Dishes, Feed the dog">
+  </label>
+
+  {% if editing %}
+  <input type="hidden" name="kind" value="{{ form.kind }}">
+  <p class="muted">{{ "Rotating chore" if form.kind == "rotating" else "Specific-date chore" }}</p>
+  {% else %}
+  <fieldset class="segmented">
+    <label><input type="radio" name="kind" value="rotating" {% if form.kind == "rotating" %}checked{% endif %}>
+      Rotating <small>takes turns on set days</small></label>
+    <label><input type="radio" name="kind" value="dated" {% if form.kind == "dated" %}checked{% endif %}>
+      Specific date <small>everyone picked does it</small></label>
+  </fieldset>
+  {% endif %}
+
+  <fieldset>
+    <legend>Who <small class="rotating-only">(top to bottom is the turn order)</small></legend>
+    <ul class="assignee-picker">
+      {% for m in picker_members %}
+      <li>
+        <label class="check">
+          <input type="checkbox" name="assignees" value="{{ m.id }}" data-name="{{ m.name }}"
+                 {% if m.id in form.member_ids %}checked{% endif %}>
+          <span class="swatch small" style="background: {{ m.color }}"></span> {{ m.name }}
+        </label>
+        <span class="rotating-only order-buttons">
+          <button type="button" class="icon" data-move="up" title="Move up">▲</button>
+          <button type="button" class="icon" data-move="down" title="Move down">▼</button>
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+  </fieldset>
+
+  <div class="rotating-only">
+    <fieldset>
+      <legend>Days</legend>
+      <div class="weekday-picker">
+        {% for name in weekday_names %}
+        <label class="day"><input type="checkbox" name="weekdays" value="{{ loop.index0 }}"
+               {% if loop.index0 in form.weekdays %}checked{% endif %}><span>{{ name }}</span></label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <label>Next up
+      <select name="next_up" class="next-up" data-selected="{{ form.next_up or '' }}"></select>
+    </label>
+  </div>
+
+  <div class="dated-only">
+    <fieldset>
+      <legend>{{ "Date" if editing else "Date(s)" }}</legend>
+      <div class="date-list">
+        {% for d in (form.dates or [none]) %}
+        <input type="date" name="dates" value="{{ d.isoformat() if d else '' }}">
+        {% endfor %}
+      </div>
+      {% if not editing %}
+      <button type="button" class="button small add-date">+ Add another date</button>
+      <p class="muted small-text">Each date becomes its own chore that you can edit or delete separately.</p>
+      {% endif %}
+    </fieldset>
+  </div>
+
+  <button class="primary">{{ "Save" if editing else "Add chore" }}</button>
+</form>
+<script src="{{ url_for('static', filename='js/chore-form.js') }}"></script>
+{% endif %}

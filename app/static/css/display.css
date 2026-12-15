@@ -1,0 +1,155 @@
+/* Wall display. Sizes use --u (1% of screen height), set by display.js,
+   so the layout scales to any monitor and to the dev ?frame= preview. */
+:root {
+  --u: 1vh;                    /* 1% of screen height (set by display.js) */
+
+  /* ---- Calendar sizing: edit these. Multiples of --u (1% of screen height).
+          display.js reads them for its layout math, so they always agree. ---- */
+  --k-line: 1.8;               /* height of one event line */
+  --k-ev-font: 1.4;            /* event text size */
+  --k-ev-pad: .25;             /* space inside an event, left and right */
+  --k-time-gap: .45;           /* space between the time and the title */
+  --k-daynum: 2.6;             /* strip at the top of each day for its number */
+
+  --line: calc(var(--u) * var(--k-line));
+  --ev-font: calc(var(--u) * var(--k-ev-font));
+  --ev-pad: calc(var(--u) * var(--k-ev-pad));
+  --time-gap: calc(var(--u) * var(--k-time-gap));
+  --daynum: calc(var(--u) * var(--k-daynum));
+
+  /* ---- Theme: three colors, set by display.js from the admin Theme page
+          (season / holiday). Every other shade is mixed from them. ---- */
+  --theme-bg: #ffffff;         /* light background tint */
+  --theme-accent: #2563eb;     /* today's highlight */
+  --theme-secondary: #1f2329;  /* headings: today's date, "Today's Chores" */
+
+  --text: #1f2329;
+  --muted: #6b7280;
+  --heading: var(--theme-secondary);
+  --accent: var(--theme-accent);
+  --day-bg: var(--theme-bg);
+  --day-alt: color-mix(in srgb, var(--theme-bg) 95%, #000);      /* other months */
+  --day-past: color-mix(in srgb, var(--theme-bg) 91%, #000);     /* earlier this week */
+  --num-past: color-mix(in srgb, var(--theme-bg) 55%, #000);
+  --grid: color-mix(in srgb, var(--theme-bg) 86%, #000);
+  --today-bg: color-mix(in srgb, var(--theme-accent) 14%, var(--theme-bg));
+  --panel: color-mix(in srgb, var(--theme-accent) 6%, var(--theme-bg));   /* side column */
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: var(--text);
+             font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif,
+                          "Apple Color Emoji", "Noto Color Emoji"; cursor: none; }
+body.framed { cursor: default; }
+
+.screen { position: relative; display: grid; grid-template-columns: var(--cal-width) 1fr;
+          width: 100vw; height: 100vh; background: var(--day-bg); overflow: hidden;
+          transition: background-color 1s; }
+
+/* ---------- Calendar ---------- */
+.cal { background: var(--day-bg); color: var(--text);
+       display: flex; flex-direction: column; min-width: 0; padding: calc(var(--u) * 2) calc(var(--u) * .5) calc(var(--u) * .5); }
+.cal-head { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--u) * 2);
+            margin-bottom: calc(var(--u) * 1.2); }
+.cal-head h1 { margin: 0; font-size: calc(var(--u) * 5); font-weight: 700; letter-spacing: -0.02em; white-space: nowrap;
+               color: var(--heading); }
+.cal-head h1.birthday { color: #b8860b;
+                      min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.clock { color: var(--theme-secondary); font-size: calc(var(--u) * 5); font-weight: 700; line-height: 1; white-space: nowrap;
+         font-variant-numeric: tabular-nums; }
+
+.dow { display: grid; grid-template-columns: repeat(7, 1fr); padding-bottom: calc(var(--u) * .5);
+       font-size: calc(var(--u) * 1.7); font-weight: 600; color: var(--muted); text-transform: uppercase;
+       letter-spacing: .05em; }
+.dow span { padding-left: calc(var(--u) * .6); }
+
+.weeks { flex: 1; display: grid; min-height: 0; border-top: 1px solid var(--grid); border-left: 1px solid var(--grid); }
+/* Rows (set by display.js): day-number strip, N event lines, then a flexible filler
+   so day cells (grid-row 1 / -1) reach the bottom of the week. */
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 1px;
+        min-height: 0; overflow: hidden; }
+.day { grid-row: 1 / -1; min-height: 0;
+       border-right: 1px solid var(--grid); border-bottom: 1px solid var(--grid); }
+.num { display: block; height: var(--daynum); padding: calc(var(--u) * .4) calc(var(--u) * .6) 0;
+       font-size: calc(var(--u) * 1.8); font-weight: 600; color: var(--text); }
+.day { background: var(--day-bg);}
+/* Birthday: the date row becomes a banner in the member's color (set by display.js) */
+.num.birthday { font-size: calc(var(--u) * 1.5); line-height: calc(var(--daynum) - var(--u) * .4);
+                padding-top: calc(var(--u) * .2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.day.alt-month { background: var(--day-alt); }
+.day.past { background: var(--day-past); }
+.day.past .num { color: var(--num-past); }
+.day.today { background: var(--today-bg); box-shadow: inset 0 0 0 2px var(--accent); }
+.day.today .num { color: var(--accent); }
+
+.ev { position: relative; z-index: 1; height: var(--line); line-height: var(--line); margin: 0 4px;
+      padding: 0 var(--ev-pad); border-radius: calc(var(--u) * .3); overflow: hidden;
+      white-space: nowrap; text-overflow: ellipsis; font-size: var(--ev-font); font-weight: 600;
+      letter-spacing: -0.005em; }
+.ev .t { font-weight: 800; opacity: .85; }
+.ev.past { opacity: .5; }
+.bar.cont-left { margin-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.bar.cont-right { margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; padding-right: calc(var(--u) * 1.8); }
+.bar .arrow { position: absolute; right: calc(var(--u) * .5); top: 0; }
+.more { position: relative; z-index: 1; height: var(--line); line-height: var(--line); padding: 0 calc(var(--ev-pad) + 1px);
+        font-size: calc(var(--u) * 1.3); font-weight: 700; color: var(--muted); white-space: nowrap; }
+
+/* ---------- Side column ---------- */
+/* Side column sizes use --s: the smaller of 1% of screen height and 1/30 of the column
+   width, so text stays in proportion to the column whatever the window shape. */
+.side { container-type: inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0;
+        background: var(--panel); border-left: 1px solid var(--grid);
+        padding: calc(var(--u) * 2.2) calc(var(--u) * 1.8) calc(var(--u) * 1.8); }
+.side > * { --s: min(var(--u), 100cqi / 30); }
+.side h2 { margin: 0 0 calc(var(--s) * 1.2); font-size: calc(var(--s) * 2.4); font-weight: 700; color: var(--heading); }
+.chores { --chore-scale: 1; flex: 0 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column;
+          gap: calc(var(--s) * .4 * var(--chore-scale)); }
+.chore { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--s) * 1);
+         min-height: calc(var(--s) * 4.6 * var(--chore-scale)); padding: 0 calc(var(--s) * 1.2); 
+         border-radius: calc(var(--s) * .8); font-size: calc(var(--s) * 1.9 * var(--chore-scale)); font-weight: 700; }
+.chore .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chore .who { flex: none; font-weight: 600; opacity: .9; }
+.empty { color: var(--muted); font-size: calc(var(--s) * 1.9); margin: 0; }
+
+/* ---------- Photo slideshow (bottom of side column) ---------- */
+/* Fills the space left under the chores, edge to edge of the column (cancelling .side's
+   padding), but never shorter than --k-photo. A very long chore list stops at that minimum
+   and shrinks its bars instead. Whole photo is shown (contain), sitting at the bottom: transparent bars rather
+   than cropping. Two images crossfade. */
+.photo { --k-photo: 25;        /* minimum height in % of screen height */
+         position: relative; flex: 1 1 0; min-height: calc(var(--u) * var(--k-photo));
+         margin: calc(var(--u) * 1.5) calc(var(--u) * -1.8) calc(var(--u) * -1.8);
+         overflow: hidden; padding: 4px;}         /* no background: bars show the column behind */
+.photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: center bottom;
+             opacity: 0; transition: opacity 1.5s ease; }
+.photo img.on { opacity: 1; }
+
+.status { position: absolute; bottom: calc(var(--u) * 1); left: 50%; transform: translateX(-50%); z-index: 10;
+          padding: calc(var(--u) * .6) calc(var(--u) * 1.4); border-radius: 999px; background: #7f1d1d;
+          color: #fff; font-size: calc(var(--u) * 1.6); font-weight: 600; }
+
+/* ---------- Weather (top of side column) ---------- */
+.weather { color: var(--accent); margin-bottom: calc(var(--s) * 2); padding-bottom: calc(var(--s) * 1.6); border-bottom: 1px solid var(--grid); }
+.wx { display: flex; align-items: center; gap: calc(var(--s) * 1.2); }
+.wx-icon { flex: none; width: calc(var(--s) * 6.5); height: calc(var(--s) * 6.5); }
+.wx-icon svg { width: 100%; height: 100%; display: block; }
+.wx-temp { flex: none; font-size: calc(var(--s) * 5.5); font-weight: 700; line-height: 1; letter-spacing: -0.03em; }
+/* Details column to the right of the temperature: conditions, high/low, rain, place. */
+.wx-info { min-width: 0; display: flex; flex-direction: column; gap: calc(var(--s) * .15);
+           padding-left: calc(var(--s) * .4); line-height: 1.15; }
+.wx-info > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wx-label { font-size: calc(var(--s) * 1.7); font-weight: 700; }
+.wx-details { font-size: calc(var(--s) * 1.6); font-weight: 600; white-space: pre !important; }
+.wx-meta { font-size: calc(var(--s) * 1.3); color: var(--muted); }
+.wx-meta.stale { color: #b45309; }
+
+/* Long timed-event titles wrap to two lines (the layout gives them two rows). */
+/* Timed events: time column | title column. */
+.ev.item { display: grid; grid-template-columns: auto minmax(0, 1fr); justify-content: start;
+           column-gap: var(--time-gap); text-align: left; text-overflow: clip; }
+.ev.item .t { white-space: nowrap; }
+.ev.item .s { text-align: left; }
+.ev.item .s { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Long titles wrap to two lines inside the title column (the layout gives them two rows). */
+.ev.item.two-line { height: auto; align-content: center; line-height: 1.12; }
+.ev.item.two-line .s { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical;
+                       -webkit-line-clamp: 2; }

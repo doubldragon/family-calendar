@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Theme{% endblock %}
+{% block content %}
+<h1>Theme</h1>
+<p class="muted">The display's colors change with the seasons and holidays. Months with Halloween,
+  Thanksgiving, Christmas or Easter take that holiday's colors for the whole month; other holidays
+  get their colors on the day itself. Change any month below.</p>
+
+<section class="card">
+  <h2>Today</h2>
+  <p><span class="swatch-row">
+      <span class="swatch small" style="background: {{ today_theme.bg }}"></span>
+      <span class="swatch small" style="background: {{ today_theme.accent }}"></span>
+      <span class="swatch small" style="background: {{ today_theme.secondary }}"></span></span>
+    <strong>{{ today_theme.label }}</strong>
+    <span class="muted">{% if today_theme.reason == "holiday" %}(holiday){% elif settings.mode == "off" %}(themes are off){% endif %}</span></p>
+  <form method="post" action="{{ url_for('admin.theme_options') }}" class="theme-options">
+    <label class="check-line"><input type="radio" name="mode" value="auto" {% if settings.mode != "off" %}checked{% endif %}>
+      Seasons and holidays</label>
+    <label class="check-line"><input type="radio" name="mode" value="off" {% if settings.mode == "off" %}checked{% endif %}>
+      Off (plain white all year)</label>
+    <label class="check-line"><input type="hidden" name="holiday_days" value="0">
+      <input type="checkbox" name="holiday_days" value="1" {% if settings.holiday_days %}checked{% endif %}>
+      Use holiday colors on one-day holidays (New Year's, Valentine's, St. Patrick's, Mother's and Father's Day, 4th of July)</label>
+    <button class="button">Save</button>
+  </form>
+</section>
+
+<div class="theme-grid">
+  {% for m in plan %}
+  {% set t = m.theme %}
+  <section class="card theme-card" id="m-{{ m.key }}"
+           style="--t-bg: {{ t.bg }}; --t-accent: {{ t.accent }}; --t-sec: {{ t.secondary }}">
+    <div class="mini" aria-hidden="true">
+      <div class="mini-head">{{ m.name.split(" ")[0] }}</div>
+      <div class="mini-grid">
+        {% for i in range(21) %}<span class="{{ 'is-today' if i == 9 }}"></span>{% endfor %}
+      </div>
+    </div>
+    <div class="theme-info">
+      <h2>{{ m.name }}</h2>
+      <div><strong class="theme-label">{{ t.label }}</strong>
+        {% if t.changed %}<span class="badge">changed</span>{% endif %}</div>
+      <div class="muted small-text">
+        {% if t.changed %}Automatic would be {{ m.auto_label }}.
+        {% elif m.major %}{{ m.major.label }} is {{ m.major.date.strftime("%B") }} {{ m.major.date.day }}.
+        {% else %}Season.{% endif %}
+      </div>
+      {% if m.days %}
+      <ul class="theme-days {% if not settings.holiday_days %}is-off{% endif %}">
+        {% for d in m.days %}
+        <li><span class="swatch tiny" style="background: {{ d.accent }}"></span>
+          {{ d.date.strftime("%b") }} {{ d.date.day }} · {{ d.name }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <div class="theme-actions">
+        <a href="{{ url_for('display.display', theme_preview=m.key) }}" target="_blank">Preview</a>
+        {% if t.changed %}
+        <form method="post" action="{{ url_for('admin.theme_month_reset', ym=m.key) }}" class="inline">
+          <button class="link">Reset</button>
+        </form>
+        {% endif %}
+      </div>
+      <details class="theme-edit">
+        <summary>Change</summary>
+        <form method="post" action="{{ url_for('admin.theme_month', ym=m.key) }}">
+          <label>Theme
+            <select name="preset" class="preset-select">
+              {% for key, p in presets.items() %}
+              <option value="{{ key }}" {% if key == t.key %}selected{% endif %}>{{ p.label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <div class="color-trio">
+            <label>Background <input type="color" name="bg" value="{{ t.bg }}" data-var="--t-bg"></label>
+            <label>Highlight <input type="color" name="accent" value="{{ t.accent }}" data-var="--t-accent"></label>
+            <label>Headings <input type="color" name="secondary" value="{{ t.secondary }}" data-var="--t-sec"></label>
+          </div>
+          <button class="primary">Save {{ m.name.split(" ")[0] }}</button>
+        </form>
+      </details>
+    </div>
+  </section>
+  {% endfor %}
+</div>
+<script>window.THEME_PRESETS = {{ presets | tojson }};</script>
+<script src="{{ url_for('static', filename='js/theme-form.js') }}"></script>
+{% endblock %}

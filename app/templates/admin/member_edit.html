@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Edit {{ member.name }}{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('admin.members') }}">← Family members</a></p>
+<section class="card">
+  <h1>Edit {{ member.name }}</h1>
+  {% set submit_label = "Save" %}
+  {% include "admin/_member_form.html" %}
+</section>
+{% endblock %}

@@ -1,0 +1,59 @@
+{# Shared add/edit calendar form. Needs: form, members, others, min_distance, editing (bool) #}
+<form method="post" class="calendar-form">
+  <label>Calendar name
+    <input name="name" value="{{ form.name }}" maxlength="40" required placeholder="e.g. Alex school, Family">
+  </label>
+
+  <label>ICS link
+    <span class="input-row">
+      <input name="url" value="{{ form.raw_url }}" required inputmode="url" autocomplete="off"
+             placeholder="https://… or webcal://…" class="url-input">
+      <button type="button" class="button test-button">Test</button>
+    </span>
+  </label>
+  <div class="test-result" hidden></div>
+  <details class="help">
+    <summary>Where do I find the link?</summary>
+    <p><strong>Google Calendar</strong> (on a computer): Settings → click the calendar under
+      “Settings for my calendars” → Integrate calendar → copy <em>Secret address in iCal format</em>.</p>
+    <p><strong>iCloud</strong>: in the Calendar app, open the calendar's sharing settings, turn on
+      <em>Public Calendar</em>, and copy the link (it starts with webcal://).</p>
+  </details>
+
+  <fieldset>
+    <legend>For</legend>
+    <div class="owner-picker">
+      {% for m in members %}
+      <label class="owner"><input type="radio" name="owner" value="{{ m.id }}"
+             {% if form.member_id == m.id and not form.shared %}checked{% endif %} required>
+        <span class="swatch small" style="background: {{ m.color }}"></span> {{ m.name }}</label>
+      {% endfor %}
+      <label class="owner"><input type="radio" name="owner" value="shared"
+             {% if form.shared %}checked{% endif %} required>
+        <span class="swatch small shared-swatch" style="background: {{ form.color }}"></span> Shared</label>
+    </div>
+  </fieldset>
+
+  <div class="shared-only">
+    <label>Shared calendar color
+      <input name="color" type="color" value="{{ form.color }}" class="color-input">
+    </label>
+    <p class="color-warning" hidden></p>
+  </div>
+
+  {% if editing %}
+  <label class="check-line"><input type="hidden" name="enabled" value="0">
+    <input type="checkbox" name="enabled" value="1" {% if form.enabled %}checked{% endif %}> Show on the display</label>
+  {% endif %}
+
+  <button class="primary">{{ "Save" if editing else "Add calendar" }}</button>
+</form>
+<script src="{{ url_for('static', filename='js/colors.js') }}"></script>
+<script>
+  window.CALENDAR_FORM = {
+    testUrl: {{ url_for('admin.test_calendar') | tojson }},
+    others: {{ others | tojson }},
+    minDistance: {{ min_distance | tojson }},
+  };
+</script>
+<script src="{{ url_for('static', filename='js/calendar-form.js') }}"></script>

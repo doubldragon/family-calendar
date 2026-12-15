@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+{% block content %}
+<h1>Admin</h1>
+<div class="tiles">
+  <a class="card tile" href="{{ url_for('admin.members') }}">
+    <h2>Family members</h2>
+    <p>{% if member_count %}{{ member_count }} member{{ "s" if member_count != 1 }}{% else %}Add people and pick their colors{% endif %}</p>
+  </a>
+  <a class="card tile" href="{{ url_for('admin.chores') }}">
+    <h2>Chores</h2>
+    <p>{% if chore_count %}{{ chore_count }} chore{{ "s" if chore_count != 1 }}{% else %}Rotating and specific-date tasks{% endif %}</p>
+  </a>
+  <a class="card tile" href="{{ url_for('admin.calendars') }}">
+    <h2>Calendars</h2>
+    {% set failing = calendars | selectattr("last_error") | list %}
+    <p>{% if calendars %}{{ calendars | length }} calendar{{ "s" if calendars | length != 1 }}{% else %}ICS links from Google, iCloud and others{% endif %}
+      {% if failing %}<br><span class="danger">⚠ {{ failing | length }} not updating</span>{% endif %}</p>
+  </a>
+  <a class="card tile" href="{{ url_for('admin.weather_page') }}">
+    <h2>Weather</h2>
+    <p>{% if weather.location %}{{ weather.location.name }}{% if weather.data %} · {{ weather.data.temp }}{{ weather.data.unit }}{% endif %}{% else %}Set your location to show the weather{% endif %}
+      {% if weather.error %}<br><span class="danger">⚠ Not updating</span>{% endif %}</p>
+  </a>
+  <a class="card tile" href="{{ url_for('admin.photos_page') }}">
+    <h2>Photos</h2>
+    {% set photo_total = albums | sum(attribute="photo_count") %}
+    {% set broken = albums | selectattr("last_error") | list %}
+    <p>{% if albums %}{{ photo_total }} photo{{ "s" if photo_total != 1 }} from {{ albums | length }} album{{ "s" if albums | length != 1 }}{% else %}Slideshow from iCloud or Google Photos shared albums{% endif %}
+      {% if broken %}<br><span class="danger">⚠ {{ broken | length }} not updating</span>{% endif %}</p>
+  </a>
+</div>
+<p class="version muted">
+  {% if version.commit %}Version {{ version.commit }} · {{ version.date.strftime("%b %-d, %Y %-I:%M %p") }} · {{ version.subject }}{% else %}Version unknown (not a git checkout){% endif %}
+  {% if last_update %}<br>Last update check: {{ last_update }}{% endif %}
+</p>
+{% endblock %}

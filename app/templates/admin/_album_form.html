@@ -1,0 +1,39 @@
+{# Shared add/edit album form. Needs: form, editing (bool) #}
+<form method="post" class="album-form" action="{{ request.path }}">
+  <label>Shared album link
+    <span class="input-row">
+      <input name="url" value="{{ form.raw_url }}" required inputmode="url" autocomplete="off"
+             placeholder="https://photos.icloud.com/shared/album/… or https://photos.app.goo.gl/…" class="url-input">
+      <button type="button" class="button test-button">Test</button>
+    </span>
+  </label>
+  <div class="test-result" hidden></div>
+  <details class="help">
+    <summary>Where do I find the link?</summary>
+    <p><strong>iCloud</strong> (iPhone): Photos → Albums → open the shared album → tap the
+      people icon → turn on <em>Public Website</em> → <em>Share Link</em> → Copy.
+      On a Mac: Photos → the shared album → the people button in the toolbar → Public Website.
+      Both link styles work: the newer <code>photos.icloud.com/shared/album/…</code> (iOS 27 and later)
+      and the older <code>www.icloud.com/sharedalbum/#…</code>.</p>
+    <p><strong>Google Photos</strong>: open the album → Share → <em>Create link</em> (or Copy link).
+      Google only shows the first few hundred photos of a very big album this way.</p>
+    <p>Anyone with the link can see the album, so share an album made for the display rather than
+      your whole library. Videos are skipped.</p>
+  </details>
+
+  <label>Album name
+    <input name="name" value="{{ form.name }}" maxlength="40" required placeholder="e.g. Family favorites"
+           class="name-input">
+  </label>
+
+  {% if editing %}
+  <label class="check-line"><input type="hidden" name="enabled" value="0">
+    <input type="checkbox" name="enabled" value="1" {% if form.enabled %}checked{% endif %}> Show on the display</label>
+  {% endif %}
+
+  <button class="primary">{{ "Save" if editing else "Add album" }}</button>
+</form>
+<script>
+  window.ALBUM_FORM = { testUrl: {{ url_for('admin.test_album') | tojson }} };
+</script>
+<script src="{{ url_for('static', filename='js/album-form.js') }}"></script>

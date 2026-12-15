@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Calendars{% endblock %}
+{% block content %}
+<h1>Calendars</h1>
+
+<section class="card">
+  <h2>Add a calendar</h2>
+  {% include "admin/_calendar_form.html" %}
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2>Calendars</h2>
+    {% if calendars %}
+    <form method="post" action="{{ url_for('admin.refresh_all_calendars') }}">
+      <button class="button small">Refresh all</button>
+    </form>
+    {% endif %}
+  </div>
+  {% if calendars %}
+  <ul class="rows">
+    {% for c in calendars %}
+    <li class="row chore-row stack-actions {% if not c.enabled %}is-disabled{% endif %}">
+      <span class="swatch" style="background: {{ c.display_color }}"></span>
+      <div class="grow">
+        <div><strong>{{ c.name }}</strong>
+          <span class="muted">· {{ c.member_name or "Shared" }}{% if not c.enabled %} · hidden{% endif %}</span></div>
+        <div class="muted small-text">{{ display_url(c.url) }}</div>
+        {% if c.last_error %}
+        <div class="cal-error">⚠ {{ c.last_error }}</div>
+        {% endif %}
+        <div class="muted small-text">
+          {% if c.last_fetched %}Updated {{ c.last_fetched | ago }} · {{ c.event_count }} event{{ "s" if c.event_count != 1 }}
+          {% else %}Not loaded yet{% endif %}
+        </div>
+      </div>
+      <form method="post" action="{{ url_for('admin.refresh_calendar', calendar_id=c.id) }}" class="inline">
+        <button class="link">Refresh</button>
+      </form>
+      <a href="{{ url_for('admin.edit_calendar', calendar_id=c.id) }}">Edit</a>
+      <form method="post" action="{{ url_for('admin.delete_calendar', calendar_id=c.id) }}" class="inline"
+            onsubmit='return confirm({{ ("Delete the calendar " ~ c.name ~ "?") | tojson }})'>
+        <button class="link danger">Delete</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">None yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

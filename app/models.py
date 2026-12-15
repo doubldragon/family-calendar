@@ -1,0 +1,372 @@
+"""Data access helpers."""
+
+from datetime import date
+
+from . import chores as rules
+from .db import get_db
+
+
+def get_setting(key, default=None):
+    row = get_db().execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def set_setting(key, value):
+    db = get_db()
+    db.execute(
+        "INSERT INTO settings (key, value) VALUES (?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (key, value),
+    )
+    db.commit()
+
+
+# --- Members ---------------------------------------------------------------
+
+def list_members():
+    return get_db().execute(
+        "SELECT * FROM members ORDER BY sort_order, name COLLATE NOCASE"
+    ).fetchall()
+
+
+def get_member(member_id):
+    return get_db().execute("SELECT * FROM members WHERE id = ?", (member_id,)).fetchone()
+
+
+def member_name_taken(name, exclude_id=None):
+    row = get_db().execute(
+        "SELECT 1 FROM members WHERE name = ? COLLATE NOCASE AND id IS NOT ?",
+        (name, exclude_id),
+    ).fetchone()
+    return row is not None
+
+
+def create_member(name, color, birthday=None):
+    db = get_db()
+    next_order = db.execute("SELECT COALESCE(MAX(sort_order), -1) + 1 FROM members").fetchone()[0]
+    cur = db.execute(
+        "INSERT INTO members (name, color, sort_order, birthday) VALUES (?, ?, ?, ?)",
+        (name, color, next_order, birthday),
+    )
+    db.commit()
+    return cur.lastrowid
+
+
+def update_member(member_id, name, color, birthday=None):
+    db = get_db()
+    db.execute("UPDATE members SET name = ?, color = ?, birthday = ? WHERE id = ?",
+               (name, color, birthday, member_id))
+    db.commit()
+
+
+def birthday_in(birthday: date, year: int) -> date:
+    """The day a birthday falls on in `year`. Feb 29 birthdays are Feb 28 in other years."""
+    try:
+        return birthday.replace(year=year)
+    except ValueError:
+        return date(year, 2, 28)
+
+
+def birthdays_between(start: date, end: date):
+    """[(member row, date)] for member birthdays in [start, end), in date order."""
+    found = []
+    for m in list_members():
+        if not m["birthday"]:
+            continue
+        try:
+            born = date.fromisoformat(m["birthday"])
+        except ValueError:
+            continue
+        for year in range(start.year, end.year + 1):
+            day = birthday_in(born, year)
+            if start <= day < end:
+                found.append((m, day))
+    return sorted(found, key=lambda pair: (pair[1], pair[0]["sort_order"]))
+
+
+def move_member(member_id, direction):
+    """Swap a member with its neighbour. direction: -1 (up) or +1 (down)."""
+    members = list_members()
+    ids = [m["id"] for m in members]
+    if member_id not in ids:
+        return
+    i = ids.index(member_id)
+    j = i + direction
+    if not 0 <= j < len(ids):
+        return
+    ids[i], ids[j] = ids[j], ids[i]
+    db = get_db()
+    db.executemany("UPDATE members SET sort_order = ? WHERE id = ?",
+                   [(order, mid) for order, mid in enumerate(ids)])
+    db.commit()
+
+
+def member_delete_impact(member_id):
+    """What deleting this member would change, for the confirmation page."""
+    db = get_db()
+    calendars = db.execute(
+        "SELECT name FROM calendars WHERE member_id = ? ORDER BY name", (member_id,)
+    ).fetchall()
+    chores = db.execute(
+        """
+        SELECT c.name,
+               (SELECT COUNT(*) FROM chore_assignees a2 WHERE a2.chore_id = c.id) AS assignee_count
+        FROM chores c JOIN chore_assignees a ON a.chore_id = c.id
+        WHERE a.member_id = ?
+        ORDER BY c.name
+        """,
+        (member_id,),
+    ).fetchall()
+    return {
+        "calendars": [r["name"] for r in calendars],
+        "chores_deleted": [r["name"] for r in chores if r["assignee_count"] == 1],
+        "chores_updated": [r["name"] for r in chores if r["assignee_count"] > 1],
+    }
+
+
+def delete_member(member_id, today: date):
+    """Delete a member, their calendars, their chore assignments, and chores left with nobody.
+
+    Rotating chores they were in are re-anchored: if it was their turn next, the
+    following person takes it; otherwise whoever was next stays next.
+    """
+    db = get_db()
+    with db:
+        affected = [r["chore_id"] for r in db.execute(
+            "SELECT a.chore_id FROM chore_assignees a JOIN chores c ON c.id = a.chore_id "
+            "WHERE a.member_id = ? AND c.cyclical = 1", (member_id,))]
+        new_next = {}
+        for chore_id in affected:
+            chore = get_chore(chore_id)
+            order = [m["id"] for m in chore["assignees"]]
+            person, _ = _next_up_for(chore, order, today)
+            if person == member_id:
+                i = order.index(member_id)
+                remaining_after = order[i + 1:] + order[:i]
+                person = remaining_after[0] if remaining_after else None
+            new_next[chore_id] = person
+
+        # Calendars, events and chore_assignees go via ON DELETE CASCADE.
+        db.execute("DELETE FROM members WHERE id = ?", (member_id,))
+        db.execute("DELETE FROM chores WHERE id NOT IN (SELECT DISTINCT chore_id FROM chore_assignees)")
+
+        for chore_id in {r["chore_id"] for r in db.execute("SELECT chore_id FROM chore_assignees")}:
+            order = [r["member_id"] for r in db.execute(
+                "SELECT member_id FROM chore_assignees WHERE chore_id = ? ORDER BY position",
+                (chore_id,))]
+            _set_assignees(chore_id, order)
+            if chore_id in new_next:
+                _reanchor(chore_id, order, new_next[chore_id], today)
+
+
+# --- Chores ----------------------------------------------------------------
+
+def _chore_dict(row):
+    db = get_db()
+    assignees = db.execute(
+        "SELECT m.* FROM chore_assignees a JOIN members m ON m.id = a.member_id "
+        "WHERE a.chore_id = ? ORDER BY a.position", (row["id"],)
+    ).fetchall()
+    chore = dict(row)
+    chore["cyclical"] = bool(row["cyclical"])
+    chore["weekdays"] = rules.parse_weekdays(row["weekdays"])
+    chore["start_date"] = date.fromisoformat(row["start_date"]) if row["start_date"] else None
+    chore["date"] = date.fromisoformat(row["date"]) if row["date"] else None
+    chore["assignees"] = [dict(m) for m in assignees]
+    return chore
+
+
+def get_chore(chore_id):
+    row = get_db().execute("SELECT * FROM chores WHERE id = ?", (chore_id,)).fetchone()
+    return _chore_dict(row) if row else None
+
+
+def list_chores():
+    rows = get_db().execute("SELECT * FROM chores ORDER BY name COLLATE NOCASE, date").fetchall()
+    return [_chore_dict(r) for r in rows]
+
+
+def _next_up_for(chore, order, today):
+    """(member id, date) next up for a rotating chore given its assignee id order."""
+    return rules.next_up(chore["start_date"], chore["rotation_offset"],
+                         chore["weekdays"], order, today)
+
+
+def chore_next_up(chore, today):
+    """(member dict, date) next up for a rotating chore."""
+    return rules.next_up(chore["start_date"], chore["rotation_offset"],
+                         chore["weekdays"], chore["assignees"], today)
+
+
+def _set_assignees(chore_id, member_ids):
+    db = get_db()
+    db.execute("DELETE FROM chore_assignees WHERE chore_id = ?", (chore_id,))
+    db.executemany(
+        "INSERT INTO chore_assignees (chore_id, member_id, position) VALUES (?, ?, ?)",
+        [(chore_id, mid, pos) for pos, mid in enumerate(member_ids)],
+    )
+
+
+def _reanchor(chore_id, member_ids, next_up_id, today):
+    offset = member_ids.index(next_up_id) if next_up_id in member_ids else 0
+    get_db().execute(
+        "UPDATE chores SET start_date = ?, rotation_offset = ? WHERE id = ?",
+        (today.isoformat(), offset, chore_id),
+    )
+
+
+def create_rotating_chore(name, member_ids, weekdays, next_up_id, today):
+    db = get_db()
+    with db:
+        cur = db.execute(
+            "INSERT INTO chores (name, cyclical, weekdays) VALUES (?, 1, ?)",
+            (name, rules.format_weekdays_csv(weekdays)),
+        )
+        _set_assignees(cur.lastrowid, member_ids)
+        _reanchor(cur.lastrowid, member_ids, next_up_id, today)
+    return cur.lastrowid
+
+
+def update_rotating_chore(chore_id, name, member_ids, weekdays, next_up_id, today):
+    db = get_db()
+    with db:
+        db.execute("UPDATE chores SET name = ?, weekdays = ? WHERE id = ?",
+                   (name, rules.format_weekdays_csv(weekdays), chore_id))
+        _set_assignees(chore_id, member_ids)
+        _reanchor(chore_id, member_ids, next_up_id, today)
+
+
+def create_dated_chores(name, member_ids, dates):
+    """One separate chore per date. Returns the new ids."""
+    db = get_db()
+    ids = []
+    with db:
+        for day in sorted(set(dates)):
+            cur = db.execute("INSERT INTO chores (name, cyclical, date) VALUES (?, 0, ?)",
+                             (name, day.isoformat()))
+            _set_assignees(cur.lastrowid, member_ids)
+            ids.append(cur.lastrowid)
+    return ids
+
+
+def update_dated_chore(chore_id, name, member_ids, day):
+    db = get_db()
+    with db:
+        db.execute("UPDATE chores SET name = ?, date = ? WHERE id = ?",
+                   (name, day.isoformat(), chore_id))
+        _set_assignees(chore_id, member_ids)
+
+
+def delete_chore(chore_id):
+    db = get_db()
+    with db:
+        db.execute("DELETE FROM chores WHERE id = ?", (chore_id,))
+
+
+def chores_for_day(day: date):
+    """Bars to show on `day`: [{"chore": name, "member": member dict}], in display order.
+
+    Rotating chores contribute their one person; specific-date chores one bar per assignee.
+    """
+    bars = []
+    for chore in list_chores():
+        if not chore["active"]:
+            continue
+        if chore["cyclical"]:
+            person = rules.assignee_on(chore["start_date"], chore["rotation_offset"],
+                                       chore["weekdays"], chore["assignees"], day)
+            if person:
+                bars.append({"chore": chore["name"], "member": person})
+        elif chore["date"] == day:
+            bars.extend({"chore": chore["name"], "member": m} for m in chore["assignees"])
+    return bars
+
+
+# --- Colors in use -----------------------------------------------------------
+
+def color_owners(exclude_member=None, exclude_calendar=None):
+    """Every color that must stay distinct: [(label, '#rrggbb')].
+
+    Members' colors and shared calendars' colors all count.
+    """
+    db = get_db()
+    owners = [(m["name"], m["color"]) for m in db.execute(
+        "SELECT id, name, color FROM members ORDER BY sort_order") if m["id"] != exclude_member]
+    owners += [(f"{c['name']} (shared calendar)", c["color"]) for c in db.execute(
+        "SELECT id, name, color FROM calendars WHERE member_id IS NULL ORDER BY name")
+        if c["id"] != exclude_calendar]
+    return owners
+
+
+# --- Calendars ---------------------------------------------------------------
+
+_CALENDAR_SELECT = """
+    SELECT c.*, m.name AS member_name,
+           COALESCE(m.color, c.color) AS display_color,
+           (SELECT COUNT(*) FROM events_cache e WHERE e.calendar_id = c.id) AS event_count
+    FROM calendars c LEFT JOIN members m ON m.id = c.member_id
+"""
+
+
+def list_calendars():
+    return get_db().execute(
+        _CALENDAR_SELECT + " ORDER BY m.sort_order IS NULL, m.sort_order, c.name COLLATE NOCASE"
+    ).fetchall()
+
+
+def get_calendar(calendar_id):
+    return get_db().execute(_CALENDAR_SELECT + " WHERE c.id = ?", (calendar_id,)).fetchone()
+
+
+def create_calendar(name, url, member_id, color):
+    """member_id=None makes a shared calendar, which needs its own color."""
+    db = get_db()
+    with db:
+        cur = db.execute(
+            "INSERT INTO calendars (name, url, member_id, color) VALUES (?, ?, ?, ?)",
+            (name, url, member_id, None if member_id else color),
+        )
+    return cur.lastrowid
+
+
+def update_calendar(calendar_id, name, url, member_id, color, enabled):
+    db = get_db()
+    with db:
+        old_url = db.execute("SELECT url FROM calendars WHERE id = ?", (calendar_id,)).fetchone()["url"]
+        db.execute(
+            "UPDATE calendars SET name = ?, url = ?, member_id = ?, color = ?, enabled = ? WHERE id = ?",
+            (name, url, member_id, None if member_id else color, int(enabled), calendar_id),
+        )
+        if old_url != url:  # different feed: old events no longer apply
+            db.execute("DELETE FROM events_cache WHERE calendar_id = ?", (calendar_id,))
+            db.execute("UPDATE calendars SET last_fetched = NULL, last_error = NULL WHERE id = ?",
+                       (calendar_id,))
+
+
+def delete_calendar(calendar_id):
+    db = get_db()
+    with db:
+        db.execute("DELETE FROM calendars WHERE id = ?", (calendar_id,))
+
+
+# --- Display -------------------------------------------------------------------
+
+def events_between(start_iso: str, end_iso: str):
+    """Cached events from enabled calendars overlapping [start, end), with colors.
+
+    Dates/times are ISO strings; all-day ("2026-12-02") and timed ("2026-12-02T10:00")
+    values compare correctly as strings.
+    """
+    return get_db().execute(
+        """
+        SELECT e.start, e.end, e.all_day, e.summary,
+               c.name AS calendar, c.url AS url, m.name AS member,
+               COALESCE(m.color, c.color) AS color
+        FROM events_cache e
+        JOIN calendars c ON c.id = e.calendar_id
+        LEFT JOIN members m ON m.id = c.member_id
+        WHERE c.enabled = 1 AND e.start < ? AND COALESCE(e.end, e.start) > ?
+        ORDER BY e.start, e.all_day DESC, e.summary
+        """,
+        (end_iso, start_iso),
+    ).fetchall()

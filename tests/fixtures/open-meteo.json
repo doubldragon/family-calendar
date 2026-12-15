@@ -1,0 +1,43 @@
+{
+    "latitude": 41.879498,
+    "longitude": -87.64974,
+    "generationtime_ms": 0.19943714141845703,
+    "utc_offset_seconds": -21600,
+    "timezone": "America/Chicago",
+    "timezone_abbreviation": "GMT-6",
+    "elevation": 265.0,
+    "current_units": {
+        "time": "iso8601",
+        "interval": "seconds",
+        "temperature_2m": "\u00b0F",
+        "weather_code": "wmo code",
+        "is_day": ""
+    },
+    "current": {
+        "time": "2026-11-29T20:00",
+        "interval": 900,
+        "temperature_2m": 37.7,
+        "weather_code": 3,
+        "is_day": 0
+    },
+    "daily_units": {
+        "time": "iso8601",
+        "temperature_2m_max": "\u00b0F",
+        "temperature_2m_min": "\u00b0F",
+        "precipitation_probability_max": "%"
+    },
+    "daily": {
+        "time": [
+            "2026-11-29"
+        ],
+        "temperature_2m_max": [
+            45.4
+        ],
+        "temperature_2m_min": [
+            32.1
+        ],
+        "precipitation_probability_max": [
+            71
+        ]
+    }
+}

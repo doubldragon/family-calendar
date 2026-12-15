@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Edit {{ album.name }}{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('admin.photos_page') }}">← Photos</a></p>
+<section class="card">
+  <h1>Edit {{ album.name }}</h1>
+  <p class="muted small-text">Changing the link replaces this album's photos with the new album's.</p>
+  {% set editing = true %}
+  {% include "admin/_album_form.html" %}
+</section>
+{% endblock %}

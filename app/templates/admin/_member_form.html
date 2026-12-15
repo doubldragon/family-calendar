@@ -1,0 +1,23 @@
+{# Shared add/edit form. Needs: form {name, color, birthday}, others [{name, color}], min_distance #}
+<form method="post" class="member-form">
+  <label class="grow">Name
+    <input name="name" value="{{ form.name }}" maxlength="40" required {% if not form.name %}autofocus{% endif %}>
+  </label>
+  <label>Color
+    <input name="color" type="color" value="{{ form.color }}" class="color-input" required>
+  </label>
+  <label>Birthday <span class="muted">(optional)</span>
+    <input name="birthday" type="date" value="{{ form.birthday }}">
+  </label>
+  <button class="primary">{{ submit_label or "Add" }}</button>
+</form>
+<p class="color-warning" hidden></p>
+<script src="{{ url_for('static', filename='js/colors.js') }}"></script>
+<script>
+  FamColors.attachColorCheck(
+    document.querySelector(".color-input"),
+    document.querySelector(".color-warning"),
+    {{ others | tojson }},
+    {{ min_distance | tojson }}
+  );
+</script>

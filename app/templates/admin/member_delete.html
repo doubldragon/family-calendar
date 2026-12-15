@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Delete {{ member.name }}{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('admin.members') }}">← Family members</a></p>
+<section class="card narrow-wide">
+  <h1><span class="swatch" style="background: {{ member.color }}"></span> Delete {{ member.name }}?</h1>
+
+  {% if impact.calendars or impact.chores_deleted or impact.chores_updated %}
+  <p>This will also:</p>
+  <ul>
+    {% if impact.calendars %}
+    <li>Delete their calendar{{ "s" if impact.calendars|length > 1 }}: <strong>{{ impact.calendars | join(", ") }}</strong></li>
+    {% endif %}
+    {% if impact.chores_updated %}
+    <li>Remove them from: <strong>{{ impact.chores_updated | join(", ") }}</strong></li>
+    {% endif %}
+    {% if impact.chores_deleted %}
+    <li>Delete chore{{ "s" if impact.chores_deleted|length > 1 }} with nobody else assigned: <strong>{{ impact.chores_deleted | join(", ") }}</strong></li>
+    {% endif %}
+  </ul>
+  {% else %}
+  <p>They have no calendars or chores.</p>
+  {% endif %}
+  <p class="muted">This can't be undone.</p>
+
+  <form method="post" class="actions">
+    <a href="{{ url_for('admin.members') }}" class="button">Cancel</a>
+    <button class="danger-button">Delete {{ member.name }}</button>
+  </form>
+</section>
+{% endblock %}

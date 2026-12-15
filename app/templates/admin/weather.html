@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Weather{% endblock %}
+{% block content %}
+<h1>Weather</h1>
+
+<section class="card">
+  <h2>Location</h2>
+  {% if status.location %}
+  <div class="weather-now">
+    <div class="grow">
+      <div><strong>{{ status.location.name }}</strong></div>
+      <div class="muted small-text">{{ "%.4f"|format(status.location.latitude) }}, {{ "%.4f"|format(status.location.longitude) }}</div>
+      {% if status.data %}
+      <div class="weather-preview">
+        {{ status.data.temp }}{{ status.data.unit }} · {{ status.data.label }} ·
+        H {{ status.data.high }}° L {{ status.data.low }}°
+        {% if status.data.precip is not none %} · {{ status.data.precip }}% rain{% endif %}
+      </div>
+      <div class="muted small-text">Updated {{ status.fetched_at | ago }}</div>
+      {% endif %}
+      {% if status.error %}<div class="cal-error">⚠ {{ status.error }}</div>{% endif %}
+    </div>
+    <form method="post" action="{{ url_for('admin.weather_refresh') }}" class="inline">
+      <button class="link">Refresh</button>
+    </form>
+    <form method="post" action="{{ url_for('admin.weather_clear') }}" class="inline"
+          onsubmit="return confirm('Remove the weather location? The widget will be hidden.')">
+      <button class="link danger">Remove</button>
+    </form>
+  </div>
+  {% else %}
+  <p class="muted">No location set, so the weather is hidden on the display. Search below to add one.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>{{ "Change location" if status.location else "Find your location" }}</h2>
+  <form method="get" class="search-form">
+    <input name="q" value="{{ query }}" placeholder="City or ZIP code, e.g. Springfield or 62701"
+           minlength="2" required {% if not status.location %}autofocus{% endif %}>
+    <button class="primary">Search</button>
+  </form>
+
+  {% if search_error %}
+  <div class="cal-error">⚠ {{ search_error }}</div>
+  {% elif query and not results %}
+  <p class="muted">No places found for “{{ query }}”. Try a nearby city name.</p>
+  {% endif %}
+
+  {% if results %}
+  <ul class="rows place-results">
+    {% for p in results %}
+    <li class="row">
+      <span class="grow">{{ p.label }}</span>
+      <form method="post" class="inline">
+        <input type="hidden" name="name" value="{{ p.name }}">
+        <input type="hidden" name="latitude" value="{{ p.latitude }}">
+        <input type="hidden" name="longitude" value="{{ p.longitude }}">
+        <button class="button small">Use this</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  <details class="help">
+    <summary>Enter coordinates instead</summary>
+    <form method="post" class="coords-form">
+      <label>Name <input name="name" placeholder="Home" maxlength="80"></label>
+      <label>Latitude <input name="latitude" inputmode="decimal" placeholder="41.8781" required></label>
+      <label>Longitude <input name="longitude" inputmode="decimal" placeholder="-87.6298" required></label>
+      <button class="button">Save</button>
+    </form>
+  </details>
+  <p class="muted small-text">Temperatures are in {{ "°C" if units == "celsius" else "°F" }}
+    (change <code>weather_units</code> in settings.toml). Weather data by Open-Meteo.</p>
+</section>
+{% endblock %}
