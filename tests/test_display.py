@@ -95,15 +95,58 @@ def test_api_display_contents(dev_app):
     assert summaries["Trip"]["text"] in ("#000000", "#ffffff")
 
     # Dishes started Dec 7 with Alex -> Dec 8 is Blair (navy -> white text)
-    assert d["chores"] == [{"chore": "Dishes", "member": "Blair", "color": "#000075", "text": "#ffffff"}]
+    assert len(d["chores"]) == 1
+    dishes = d["chores"][0]
+    assert (dishes["chore"], dishes["color"], dishes["text"], dishes["done"]) == (
+        "Dishes", "#000075", "#ffffff", False)
+    assert [(m["name"], m["color"], m["text"], m["done"]) for m in dishes["members"]] == [
+        ("Blair", "#000075", "#ffffff", False)]
     assert "legend" not in d
 
 
-def test_dated_chore_shows_every_assignee_on_its_day(dev_app):
+def who(chore):
+    return [m["name"] for m in chore["members"]]
+
+
+def test_shared_chore_is_one_bar_in_the_shared_color(dev_app):
     seed(dev_app)
     d = dev_app.test_client().get("/api/display?date=2026-12-09").json
-    assert [(c["chore"], c["member"]) for c in d["chores"]] == [
-        ("Dishes", "Alex"), ("Rake", "Alex"), ("Rake", "Blair")]
+    assert [(c["chore"], who(c), c["color"]) for c in d["chores"]] == [
+        ("Dishes", ["Alex"], "#e6194b"), ("Rake", ["Alex", "Blair"], "#469990")]
+    assert [m["color"] for m in d["chores"][1]["members"]] == ["#e6194b", "#000075"]
+
+
+def test_shared_chore_without_a_shared_calendar(dev_app):
+    with dev_app.test_request_context():
+        people = [models.create_member("Alex", "#e6194b"), models.create_member("Blair", "#000075")]
+        models.create_dated_chores("Rake", people, [date(2026, 12, 9)])
+    d = dev_app.test_client().get("/api/display?date=2026-12-09").json
+    assert [c["color"] for c in d["chores"]] == ["#6b7280"]
+
+
+@pytest.mark.parametrize("day, shown", [
+    ("2026-12-05", False),   # 4 days ahead
+    ("2026-12-06", True),    # 3 days ahead
+    ("2026-12-08", True),    # tomorrow
+    ("2026-12-09", False),   # due today: in the regular list instead
+    ("2026-12-10", False),   # past
+])
+def test_upcoming_dated_chores(dev_app, day, shown):
+    seed(dev_app)
+    d = dev_app.test_client().get(f"/api/display?date={day}").json
+    # Only the dated chore, never the daily rotating one.
+    assert [(c["chore"], who(c), c["date"]) for c in d["upcoming_chores"]] == (
+        [("Rake", ["Alex", "Blair"], "2026-12-09")] if shown else [])
+    assert ("Rake" in [c["chore"] for c in d["chores"]]) == (day == "2026-12-09")
+
+
+def test_upcoming_chores_soonest_first(dev_app):
+    seed(dev_app)
+    with dev_app.test_request_context():
+        alex = models.list_members()[0]["id"]
+        models.create_dated_chores("Attic", [alex], [date(2026, 12, 10)])
+    d = dev_app.test_client().get("/api/display?date=2026-12-08").json
+    assert [c["chore"] for c in d["upcoming_chores"]] == ["Rake", "Attic"]
 
 
 def test_overrides_ignored_outside_dev(app):
@@ -275,6 +318,21 @@ def test_api_strips_calendar_name(dev_app):
                                           "all_day": False, "start": "2026-12-08T16:00", "end": "2026-12-08T17:00"}])
     d = dev_app.test_client().get("/api/display?date=2026-12-08").json
     assert [e["summary"] for e in d["events"]] == ["Varsity Practice"]
+
+
+@needs_node
+@pytest.mark.parametrize("events, expected", [
+    ([], "2026-12-19"),                                                       # last day is free
+    ([ev("Game", "2026-12-19T09:00", "2026-12-19T10:00")], "2026-12-18"),     # busy: one day back
+    ([ev("Trip", "2026-12-17", "2026-12-22", all_day=True)], "2026-12-16"),   # multi-day, runs off the end
+    ([ev("Long", "2026-12-01", "2026-12-30", all_day=True)], "2026-12-19"),   # no free day: fewest, latest
+    ([ev("Long", "2026-12-01", "2026-12-30", all_day=True),
+      ev("Game", "2026-12-19T09:00", "2026-12-19T10:00")], "2026-12-18"),
+])
+def test_qr_day(events, expected):
+    assert run_js(f"(() => {{ const c = L.classify({json.dumps(events)});"
+                  " return L.fromDays(L.qrDay(L.toDays('2026-12-06'), L.toDays('2026-12-20'), c.bars, c.items)); })()"
+                  ) == expected
 
 
 @needs_node

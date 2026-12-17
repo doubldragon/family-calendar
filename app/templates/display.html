@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Family Calendar</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/display.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/chore.css') }}">
   <style>:root { --cal-width: {{ calendar_width_pct }}%; }</style>
 </head>
 <body>
@@ -30,6 +31,8 @@
   <script>
     window.DISPLAY = {
       apiUrl: {{ url_for('display.api_display') | tojson }},
+      choresApiUrl: {{ url_for('display.api_chores') | tojson }},
+      qrUrl: {{ url_for('display.chores_qr') | tojson }},
       refreshSeconds: {{ refresh_seconds | tojson }},
       photoSeconds: {{ photo_seconds | tojson }},
       themePreview: {{ theme_preview | tojson }},

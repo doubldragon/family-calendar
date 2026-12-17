@@ -140,6 +140,16 @@ MIGRATIONS = [
     """
     ALTER TABLE members ADD COLUMN birthday TEXT;          -- ISO date of birth, or NULL
     """,
+    # 7: chores checked off on the /chores page. A row exists only while the box is checked.
+    """
+    CREATE TABLE chore_completions (
+        chore_id      INTEGER NOT NULL REFERENCES chores(id) ON DELETE CASCADE,
+        member_id     INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        date          TEXT NOT NULL,            -- ISO date the chore was for
+        completed_at  TEXT NOT NULL,            -- ISO timestamp
+        PRIMARY KEY (chore_id, member_id, date)
+    );
+    """,
 ]
 
 

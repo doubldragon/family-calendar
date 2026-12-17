@@ -125,6 +125,18 @@
     return { bars: shownBars, items: outItems, more };
   }
 
+  // Day for the QR code: the last one with no events. If every day has some, the one with
+  // the fewest (the latest, when tied). bars and items come from classify().
+  function qrDay(gridStart, gridEnd, bars, items) {
+    let best = gridEnd - 1, fewest = Infinity;
+    for (let day = gridEnd - 1; day >= gridStart && fewest > 0; day--) {
+      const count = bars.filter((b) => b.startDay <= day && day < b.endDay).length
+        + items.filter((i) => i.day === day).length;
+      if (count < fewest) { best = day; fewest = count; }
+    }
+    return best;
+  }
+
   const MONTHS = ["January", "February", "March", "April", "May", "June", "July",
                   "August", "September", "October", "November", "December"];
 
@@ -133,7 +145,7 @@
     return names.length < 3 ? names.join(" & ") : `${names.slice(0, -1).join(", ")} & ${names.at(-1)}`;
   }
 
-  const api = { toDays, fromDays, minutesOf, fmtTime, classify, layoutWeek, joinNames };
+  const api = { toDays, fromDays, minutesOf, fmtTime, classify, layoutWeek, qrDay, joinNames };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
     return;
@@ -141,6 +153,7 @@
 
   // ---------- Browser ----------
   const cfg = root.DISPLAY;
+  const CHORE_POLL_SECONDS = 10;
   // Sizes in % of screen height. JS sets these as CSS variables so measuring and CSS agree.
   const GAP = 1;         // px between event lines (matches .week row-gap)
   const MARGIN = 2;      // px: .ev left + right margin
@@ -209,6 +222,16 @@
       : n.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
   }
 
+  // One <img> kept across redraws so it doesn't blink. Reloaded only if the address changes.
+  const qr = el("img", "qr");
+  qr.alt = "QR code for the chores page";
+  function qrImage(weekHeight) {
+    const src = `${cfg.qrUrl}?for=${encodeURIComponent(data.chores_url)}`;
+    if (qr.getAttribute("src") !== src) qr.src = src;
+    qr.style.width = qr.style.height = `${Math.floor(Math.min(unit * 8, weekHeight - unit * (DAYNUM + 1)))}px`;
+    return qr;
+  }
+
   function renderCalendar() {
     const todayDays = toDays(data.today);
     const todayMonth = Number(data.today.split("-")[1]);
@@ -246,6 +269,7 @@
       it.lines = ctx.measureText(it.summary).width > titleRoom ? 2 : 1;
     }
 
+    const qrOn = data.chores_url ? qrDay(start, end, bars, items) : null;
     for (let w = 0; w < weeksCount; w++) {
       const ws = start + w * 7;
       const week = el("div", "week");
@@ -313,8 +337,33 @@
         m.style.gridRow = String(mo.row + 2);
         week.append(m);
       }
+      if (qrOn !== null && qrOn >= ws && qrOn < ws + 7) {
+        const img = qrImage(weekHeight);
+        img.style.gridColumn = String(qrOn - ws + 1);
+        img.style.gridRow = "1 / -1";
+        week.append(img);
+      }
       weeks.append(week);
     }
+  }
+
+  // One person: their name. Several: a circle each, in their color, with their initial;
+  // those who are done move to the right. Finished chores are outlined instead of filled.
+  function choreBar(c) {
+    const bar = el("div", c.done ? "chore done" : "chore");
+    if (!c.done) bar.style.background = c.color;
+    bar.style.color = c.done ? c.color : c.text;
+    const who = el("span", "who", c.members.length === 1 ? c.members[0].name : "");
+    if (c.members.length > 1) {
+      for (const m of [...c.members].sort((a, b) => a.done - b.done)) {
+        const dot = el("span", m.done ? "initial done" : "initial", [...m.name][0].toUpperCase());
+        if (!m.done) dot.style.background = m.color;
+        dot.style.color = m.done ? m.color : m.text;
+        who.append(dot);
+      }
+    }
+    bar.append(el("span", "name", c.chore), who);
+    return bar;
   }
 
   function renderChores() {
@@ -323,14 +372,19 @@
     list.style.setProperty("--chore-scale", "1");
     if (!data.chores.length) {
       list.append(el("p", "empty", "No chores today"));
-      return;
     }
-    for (const c of data.chores) {
-      const bar = el("div", "chore");
-      bar.style.background = c.color;
-      bar.style.color = c.text;
-      bar.append(el("span", "name", c.chore), el("span", "who", c.member));
-      list.append(bar);
+    for (const c of data.chores) list.append(choreBar(c));   // finished ones come last
+    // Specific-date chores in the next few days, under a heading per day (already in date order).
+    if (data.upcoming_chores.length) {
+      list.append(el("h3", "upcoming", "Upcoming:"));
+      let day = null;
+      for (const c of data.upcoming_chores) {
+        if (c.date !== day) {
+          day = c.date;
+          list.append(el("h4", "due-day", new Date(`${day}T12:00`).toLocaleDateString("en-US", { weekday: "short" })));
+        }
+        list.append(choreBar(c));
+      }
     }
     // Shrink to fit if there are many chores.
     let scale = 1;
@@ -574,6 +628,20 @@
     }
   }
 
+  // Between full refreshes, pick up chores checked off on a phone.
+  async function pollChores() {
+    if (!data || loading) return;
+    try {
+      const resp = await fetch(apiUrl().replace(cfg.apiUrl, cfg.choresApiUrl), { cache: "no-store" });
+      if (!resp.ok) return;
+      const d = await resp.json();
+      if (loading || d.today !== data.today) return; // a full refresh is bringing newer data
+      if (JSON.stringify(d.chores) === JSON.stringify(data.chores)) return;
+      data.chores = d.chores;
+      renderChores();
+    } catch (err) { /* load() reports connection problems */ }
+  }
+
   function tick() {
     if (!data) return;
     renderClock();
@@ -584,5 +652,6 @@
   addEventListener("resize", () => { applySize(); render(); });
   load();
   setInterval(load, cfg.refreshSeconds * 1000);
+  setInterval(pollChores, CHORE_POLL_SECONDS * 1000);
   setInterval(tick, 1000);
 })(typeof window !== "undefined" ? window : globalThis);

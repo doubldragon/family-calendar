@@ -111,6 +111,10 @@ The Pi should come up straight into the display. Then, from any computer at home
 **http://familycal.local:5000/admin**, choose the admin PIN, and add members, calendars, chores,
 weather and photos. [The admin guide](../docs/ADMIN-GUIDE.md) walks through each page.
 
+**Reserve the Pi's IP address** in your router's settings (often called a DHCP reservation). The
+QR code for checking off chores points to that address. The code updates itself if the address
+changes, but bookmarks on people's phones don't.
+
 ## 6. Optional: change the defaults
 
 `~/family-calendar-data/settings.toml` holds a few settings that aren't on the admin pages:
@@ -196,6 +200,8 @@ Turning the screen on by hand at night lasts until the next scheduled change (6:
   after boot. Then check `ls ~/.config/autostart/`.
 - **Admin page not reachable from the Mac:** try the Pi's IP address,
   `http://<ip>:5000/admin`. `hostname -I` on the Pi shows it.
+- **The chores QR code doesn't open:** the phone must be on your home Wi-Fi, not mobile data or a
+  guest network. If there's no QR code on the calendar, the Pi has no network connection.
 - **An update didn't arrive:** read the end of `~/family-calendar-data/update.log`. "Local
   changes" means a file in `~/family-calendar` was edited on the Pi; `git status` there shows
   which, and `git checkout -- <file>` undoes it.

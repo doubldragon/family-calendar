@@ -40,7 +40,7 @@ def turns(app, chore_name, start, count, step=timedelta(weeks=1)):
         out = []
         for i in range(count):
             bars = [b for b in models.chores_for_day(start + i * step) if b["chore"] == chore_name]
-            out.append(bars[0]["member"]["name"] if bars else None)
+            out.append(bars[0]["members"][0]["name"] if bars else None)
         return out
 
 
@@ -85,8 +85,8 @@ def test_create_dated_makes_separate_entries(authed_client, app, family, clock):
         dated = [c for c in models.list_chores() if not c["cyclical"]]
         assert sorted(c["date"].isoformat() for c in dated) == ["2026-12-05", "2026-12-12"]
         bars = models.chores_for_day(date(2026, 12, 5))
-        assert [(b["chore"], b["member"]["name"]) for b in bars] == [
-            ("Clean garage", "Alex"), ("Clean garage", "Blair")]
+        assert [(b["chore"], [m["name"] for m in b["members"]]) for b in bars] == [
+            ("Clean garage", ["Alex", "Blair"])]
         assert models.chores_for_day(date(2026, 12, 6)) == []
 
 

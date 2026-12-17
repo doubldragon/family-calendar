@@ -10,8 +10,9 @@ A Raspberry Pi wired to a monitor acts as a family wall display. The left part o
 | Calendar view | Rolling weeks: **the top row is always the current week** (Sun–Sat), then the following weeks. 5 rows by default (`calendar_weeks` in `settings.toml`, 2–8) |
 | Admin auth | One shared PIN, kept in a session cookie |
 | Cyclical rotation | Moves to the next person on each scheduled day (one or more weekdays chosen per chore) |
-| Non-cyclical chores | Shown only on specific calendar date(s), with every assignee listed |
+| Non-cyclical chores | Shown on specific calendar date(s), with every assignee listed, and as "Upcoming" for the 3 days before |
 | Display | Chromium in kiosk mode at `http://localhost:5000/display`. No touchscreen, so the display is read-only |
+| Checking off chores | From a phone at `/chores`, reached by a QR code on the calendar. No PIN: anyone on the home network can check off any chore |
 | Screen schedule | Monitor off from 11:00 pm to 6:30 am (set in `settings.toml`) |
 | Layout split | 75/25, set in `settings.toml` (no UI for now) |
 | Weather | Open-Meteo (free, no API key), at the top of the chore column. Today only: temperature, conditions, high/low, chance of rain. The location is typed on the admin Weather page and stored in the DB |
@@ -27,6 +28,7 @@ A Raspberry Pi wired to a monitor acts as a family wall display. The left part o
 Raspberry Pi
  ├─ systemd: family-calendar.service  → Flask app (gunicorn) on 0.0.0.0:5000
  │     ├─ /display          kiosk page (no PIN needed, read-only)
+ │     ├─ /chores           phone page for checking off chores (no PIN needed)
  │     ├─ /admin/...        member / calendar / chore management (PIN)
  │     ├─ /api/...          JSON endpoints
  │     ├─ /healthz          used by the auto-updater
@@ -55,10 +57,10 @@ family-calendar/
     chores.py          compute today's chore assignments
     auth.py            PIN check decorator
     routes/
-      display.py       /display + /api/display
+      display.py       /display, /chores, their JSON API, the chores QR code
       admin.py         admin pages + form handlers
-    templates/         base.html, display.html, admin/*.html
-    static/            css/, js/ (display.js polls the API)
+    templates/         base.html, display.html, chores.html, admin/*.html
+    static/            css/, js/ (display.js polls the API; chore.css styles chore bars on both pages)
   deploy/
     family-calendar.service
     kiosk-autostart.sh
@@ -75,7 +77,7 @@ family-calendar/
     seed_dev.py        fill dev-data/ with sample members, chores, calendars (--reset to start over)
   tests/fixtures/      sample.ics, open-meteo.json
   dev-data/            (git-ignored) local DB + settings.toml
-  requirements.txt     flask, gunicorn, requests, icalendar, recurring-ical-events, APScheduler
+  requirements.txt     flask, gunicorn, requests, icalendar, recurring-ical-events, APScheduler, Pillow, segno (QR code)
   tests/
 ```
 
@@ -85,6 +87,7 @@ family-calendar/
 - **events_cache**: calendar_id, uid, start, end, all_day, summary (rebuilt on each fetch)
 - **chores**: id, name, cyclical (bool), weekdays (cyclical only: CSV of 0–6, Mon = 0), start_date + rotation_offset (cyclical: rotation anchor), date (non-cyclical only: one date per chore), active
 - **chore_assignees**: chore_id, member_id, position (rotation order)
+- **chore_completions**: chore_id, member_id, date (the three together are the key), completed_at. A row exists only while the box is checked. Kept as history; deleted with the chore or member
 - **settings**: key/value, only `admin_pin_hash` for now (everything else lives in `settings.toml`)
 - The DB file lives at `~/family-calendar-data/app.db`, never inside the repo.
 
@@ -119,7 +122,7 @@ family-calendar/
   - Example: Monday-only with [A, B, C] gives A, B, C, A… on consecutive Mondays.
   - Saving an edit re-anchors (`start_date` = today, `rotation_offset` = Next up's position), so the rotation never jumps. Deleting a member re-anchors too: if it was their turn next, the following person takes it.
   - The admin list shows each rotating chore's next 4 turns.
-- **Specific date (non-cyclical):** the add form accepts one or more dates, and **each date is saved as its own separate chore** (edited or deleted on its own). It shows only on its date, with one bar per assignee. Admin lists upcoming ones by date, and past ones in a collapsed "Past" section.
+- **Specific date (non-cyclical):** the add form accepts one or more dates, and **each date is saved as its own separate chore** (edited or deleted on its own). It shows on its date, as one bar for everyone assigned, and under "Upcoming:" for the 3 days before. Admin lists upcoming ones by date, and past ones in a collapsed "Past" section.
 
 ### 4. Display (`/display`)
 - CSS grid with two columns: `CALENDAR_WIDTH_PCT`% (75) and the rest. Full screen, **light theme** throughout (calendar and side column), colored by the current theme (see Theme below). **It hangs in the kitchen and people walk up to read it**, so compact type and more detail per day beat big text readable from across the room.
@@ -141,11 +144,21 @@ family-calendar/
   - **Admin page:** today's theme, the Auto/Off and one-day-holiday options, and a card for each of the next 12 months. Each card has a mini calendar in its colors, the theme name (marked "changed" if overridden), the holiday date and that month's one-day holidays. **Change** picks another theme and/or adjusts the three colors, with a live preview on the card. **Reset** returns to automatic. **Preview** opens the display in that month's colors (`/display?theme_preview=YYYY-MM`).
   - Overrides are stored per month (`YYYY-MM`) in the settings table, so moving holidays like Easter work year to year. Holidays are US; seasons are northern hemisphere.
 - **Weather location (`/admin/weather`):** search by city or ZIP (Open-Meteo's geocoding, so only the search text is sent) and pick from the matches, or enter coordinates by hand. It's stored in the DB settings table. With no location set, the widget is hidden. There are Refresh and Remove buttons, and the admin home shows the current temperature.
-- **Right, below: "Today's Chores".** Each chore line is a **solid bar in the member's color** showing the task name and the member's name. A non-cyclical chore with several people gets one bar per person. Text is black or white, whichever contrasts better with the bar color. The same rule applies to calendar events and the admin pills. `colors.text_color_for` uses **APCA** contrast (changed 2026-12-07): the WCAG 2 ratio picked black on saturated mid-tones such as rgb(235,25,75), where white is much easier to read.
+- **Right, below: "Today's Chores".** Each chore line is a **solid bar in the member's color** showing the task name and the member's name. A non-cyclical chore with several people is one bar in the shared calendar's color (first enabled one by name; gray if there is none), with a circle per person (their color and initial) in place of the name (changed 2026-12-16). Text is black or white, whichever contrasts better with the bar color. The same rule applies to calendar events and the admin pills. `colors.text_color_for` uses **APCA** contrast (changed 2026-12-07): the WCAG 2 ratio picked black on saturated mid-tones such as rgb(235,25,75), where white is much easier to read.
 - `display.js` polls `/api/display` every 60 s. At midnight it fetches straight away, so the chore rotation moves on and the month changes.
 - **Reload after a restart:** the API returns a version ID that changes on every restart, so the kiosk reloads itself after an update.
 - **Offline:** if the server can't be reached, the last data stays on screen with a small "Can't reach the server" notice.
-- Today's chores only, sorted by chore name. A chore shared by several people (specific-date) shows one bar per person. Bars shrink to fit if there are many.
+- Today's chores, sorted by chore name, unfinished first. Finished ones (chore and name crossed out, outlined in the person's color or the shared color instead of filled) are at the bottom of the list, above "Upcoming:". Bars shrink to fit if there are many.
+- **Finished shared chores:** people who are done move to the right, with a pressed-in circle (60% lighter than the bar, inset shadow) and the initial in their color. The chore counts as finished once everyone is done.
+- `display.js` also polls `/api/chores` every 10 s and redraws just the chores when they change, so checks show up quickly.
+- **QR code for `/chores`:** in the bottom-right corner of the last day with no events (`qrDay` in `display.js`; multi-day events count on every day, birthdays don't). If every day has events, the day with the fewest. It encodes the Pi's IP address, looked up on each refresh, because the kiosk only knows `localhost` and `.local` names don't resolve on every network. Hidden when the Pi has no network.
+- **"Upcoming:" (added 2026-12-16):** under today's list, specific-date chores due in the next 3 days (`UPCOMING_CHORE_DAYS` in `routes/display.py`), grouped under a weekday heading (Mon, Tue, …), soonest first. On the day itself a chore moves to the regular list. Rotating chores aren't included, and the section is hidden when empty.
+
+### 4b. Checking off chores (`/chores`, added 2026-12-16)
+- **Today's Chores:** a checkbox and a chore bar per row. A shared chore gets one row per person, in that person's color. Checked chores are crossed out and keep their place in the list.
+- **Tomorrow's Chores:** read-only, drawn as the display would draw that day (shared chores combined).
+- Each tap saves straight away (`PUT /api/chores/<id>/done`). If it can't be saved, the box flips back with a message. The server only accepts today's date and a person who has that chore today, so a page left open overnight reloads instead of marking the wrong day. The page also reloads when the phone comes back to it.
+- The API takes JSON only, so another website can't submit it from someone's browser.
 
 ### 5. Auth
 - On first run, `/admin` asks for a PIN to be set. It is stored as a hash (werkzeug).
@@ -279,11 +292,12 @@ Goal: a public GitHub repo that another family can fork and set up from the docs
 8. Auto-update (`update.sh`, `/healthz`, rollback, timer), DB migrations, nightly backups, version on the admin page ✓ (tested locally against a fake remote; real-Pi run pending)
 
 ## Verification
-- `pytest`: color distance (near-identical colors rejected, distinct ones allowed); cyclical rotation (Monday-only advances weekly, multi-weekday advances per occurrence, wraps around, re-anchor keeps order); non-cyclical chores show only on their dates; ICS expansion of a sample recurring `.ics` file; weather parsing with a mocked Open-Meteo response; album links, iCloud (redirect, video skip, size choice) and Google page parsing with fake responses, sync add/remove/keep-on-error, on-demand fetch, cache pruning and the outage fallback.
+- `pytest`: color distance (near-identical colors rejected, distinct ones allowed); cyclical rotation (Monday-only advances weekly, multi-weekday advances per occurrence, wraps around, re-anchor keeps order); non-cyclical chores show on their dates and as upcoming; checking chores off (shared chores, order, only today, no PIN), the QR code and where it goes; ICS expansion of a sample recurring `.ics` file; weather parsing with a mocked Open-Meteo response; album links, iCloud (redirect, video skip, size choice) and Google page parsing with fake responses, sync add/remove/keep-on-error, on-demand fetch, cache pruning and the outage fallback.
 - Photos with real albums: iCloud confirmed with a real 154-photo album (2026-11-30), and an iOS 27 `photos.icloud.com/shared/album/` link with an 18-photo album (2026-11-30). Google Photos still to try with a real album.
 - Screen schedule: run `screen-off.sh` / `screen-on.sh` by hand on the Pi, then check `systemctl --user list-timers`.
 - Locally: run `./scripts/dev.sh` and `seed_dev.py`. Open `/display?frame=1920x1080` and step through `?date=` values to check rotation and the month grid. Confirm the dev options do nothing without `FAMCAL_DEV=1`.
 - Run the dev server locally, add members, calendars and chores from a second device on the LAN, and confirm `/display` updates within 60 s.
+- Chores page: scan the QR code on the kitchen display with a phone, check off a chore, and confirm the display follows within about 10 s.
 - Auto-update: push a trivial change and run `update.sh` by hand to confirm it updates. Push a deliberately broken change and confirm it rolls back and logs the failure. Check that the timer appears in `systemctl list-timers`.
 - On the Pi: reboot and confirm it boots into the kiosk display with no manual steps and that the admin page is reachable from another computer.
 
@@ -291,8 +305,6 @@ Goal: a public GitHub repo that another family can fork and set up from the docs
 - Admin UI for `settings.toml` (layout split, screen hours, weather units), if needed later.
 - More weather (hourly or a multi-day forecast), maybe later.
 - Copy backups off the Pi automatically?
-- Mark chores done, if a touchscreen is added later.
-- Should the display show upcoming chores (e.g. tomorrow) as well as today's?
 - **Cast video from a phone (AirPlay receiver).** Run [UxPlay](https://github.com/FDH2/UxPlay) (open source) as a service so the Pi shows up in the iPhone's AirPlay / Screen Mirroring list (e.g. "Kitchen"). Casting opens a full-screen video window over the calendar; stopping closes it, and the kiosk underneath is untouched. Notes from 2026-12-01:
   - Pi 4 hardware-decodes 1080p H.264. Test the full-screen window on the labwc desktop.
   - Sound goes out over HDMI, but the VA2456 probably has no speakers: add speakers on the monitor's audio out, or a USB / Bluetooth speaker.

@@ -1,9 +1,12 @@
-"""Kiosk display, its JSON API, and the health check. No PIN required."""
+"""Kiosk display, the chores page for phones, their JSON API, and the health check. No PIN required."""
 
+import io
 import re
+import socket
 from datetime import date, timedelta
 from urllib.parse import urlsplit
 
+import segno
 from flask import (Blueprint, Response, abort, current_app, g, jsonify, redirect,
                    render_template, request, send_file, url_for)
 
@@ -14,6 +17,8 @@ from ..db import get_db
 bp = Blueprint("display", __name__)
 
 DEFAULT_REFRESH_SECONDS = 60
+UPCOMING_CHORE_DAYS = 3   # how far ahead specific-date chores are announced
+DEFAULT_SHARED_COLOR = "#6b7280"   # shared chores when there is no shared calendar
 
 
 def strip_calendar_prefix(summary: str, calendar_name: str) -> str:
@@ -108,12 +113,8 @@ def api_display():
     # Shown as a banner in the day's header, not as an event.
     birthdays = models.birthdays_between(grid_start, grid_end)
 
-    chores = [{
-        "chore": bar["chore"],
-        "member": bar["member"]["name"],
-        "color": bar["member"]["color"],
-        "text": text_color_for(bar["member"]["color"]),
-    } for bar in models.chores_for_day(today)]
+    upcoming = [_chore_bar(bar, _shared_color()) | {"date": bar["date"].isoformat()}
+                for bar in models.upcoming_dated_chores(today, UPCOMING_CHORE_DAYS)]
 
     return jsonify(
         version=current_app.config["BOOT_ID"],
@@ -122,7 +123,9 @@ def api_display():
         grid_start=grid_start.isoformat(),
         grid_end=grid_end.isoformat(),
         events=events,
-        chores=chores,
+        chores=_todays_chores(today),
+        chores_url=_chores_url(),
+        upcoming_chores=upcoming,
         birthdays=[{"date": day.isoformat(), "name": m["name"], "color": m["color"],
                     "text": text_color_for(m["color"])} for m, day in birthdays],
         birthdays_today=[m["name"] for m, day in birthdays if day == today],
@@ -134,6 +137,91 @@ def api_display():
                       for p in photos.for_display(get_db())],
         },
     )
+
+
+# --- Chores (phone page and completions) ---------------------------------------
+
+@bp.route("/chores")
+def chores():
+    """Phone page: check off today's chores, one row per person; tomorrow's are read-only."""
+    today = clock.today()
+    shared = _shared_color()
+    rows = [(bar, member) for bar in (_chore_bar(b, shared) for b in models.chores_for_day(today))
+            for member in bar["members"]]
+    tomorrow = [_chore_bar(b, shared) for b in models.chores_for_day(today + timedelta(days=1))]
+    return render_template("chores.html", today=today, rows=rows, tomorrow=tomorrow, theme=_theme(today))
+
+
+@bp.route("/api/chores")
+def api_chores():
+    """Just today's chores: the display polls this often so checks show up quickly."""
+    today = clock.today()
+    return jsonify(today=today.isoformat(), chores=_todays_chores(today))
+
+
+@bp.route("/api/chores/<int:chore_id>/done", methods=["PUT"])
+def chore_done(chore_id):
+    """Body: {"member_id": 1, "date": "2026-12-16", "done": true}. Only today can be changed.
+
+    JSON only: a browser won't send that from another website without permission.
+    """
+    body = request.get_json(silent=True)
+    if (not isinstance(body, dict) or type(body.get("member_id")) is not int
+            or type(body.get("done")) is not bool):
+        abort(400)
+    now = clock.now()
+    # The date is the one the page was showing: it may have been left open since yesterday.
+    if body.get("date") != now.date().isoformat() or not models.set_chore_done(
+            chore_id, body["member_id"], now.date(), body["done"], now):
+        return jsonify(error="The chore list has changed."), 409
+    return jsonify(done=body["done"])
+
+
+@bp.route("/chores-qr.svg")
+def chores_qr():
+    url = _chores_url() or abort(404)
+    out = io.BytesIO()
+    segno.make(url, error="l", micro=False).save(out, kind="svg", border=2, dark="#000", light="#fff",
+                                                 omitsize=True, xmldecl=False)
+    return Response(out.getvalue(), mimetype="image/svg+xml", headers={"Cache-Control": "no-cache"})
+
+
+def _lan_ip():
+    """This machine's address on the home network, or None when it has no network."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("192.0.2.1", 9))   # UDP: picks the outgoing address, sends nothing
+            return s.getsockname()[0]
+        except OSError:
+            return None
+
+
+def _chores_url():
+    """Address of the chores page for phones. By IP, because the kiosk only knows
+    'localhost' and not every network or phone can look up the Pi's .local name."""
+    ip = _lan_ip()
+    port = urlsplit(request.host_url).port
+    return f"http://{ip}{f':{port}' if port else ''}{url_for('display.chores')}" if ip else None
+
+
+def _shared_color():
+    return models.shared_color() or DEFAULT_SHARED_COLOR
+
+
+def _todays_chores(today):
+    """Today's bars for the display: unfinished first, then finished, each by name."""
+    shared = _shared_color()
+    return sorted((_chore_bar(bar, shared) for bar in models.chores_for_day(today)),
+                  key=lambda bar: bar["done"])
+
+
+def _chore_bar(bar, shared_color):
+    """One person: their color. Several: the shared color, with each person's own for their circle."""
+    members = [{"id": m["id"], "name": m["name"], "color": m["color"],
+                "text": text_color_for(m["color"]), "done": m["done"]} for m in bar["members"]]
+    color = members[0]["color"] if len(members) == 1 else shared_color
+    return {"id": bar["id"], "chore": bar["chore"], "members": members, "color": color,
+            "text": text_color_for(color), "done": all(m["done"] for m in members)}
 
 
 def _theme(today):
