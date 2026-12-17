@@ -150,6 +150,57 @@ MIGRATIONS = [
         PRIMARY KEY (chore_id, member_id, date)
     );
     """,
+    # 8: chore history: who had which chore each day, done or not. No foreign keys, and names are
+    #    copied in, so history outlives deleted chores and members. For the same reason `chores`
+    #    and `members` are rebuilt with AUTOINCREMENT: a reused id would inherit old history.
+    """
+    CREATE TABLE chore_history (
+        date          TEXT NOT NULL,            -- ISO date the chore was for
+        chore_id      INTEGER NOT NULL,
+        member_id     INTEGER NOT NULL,
+        chore_name    TEXT NOT NULL,            -- names at the time
+        member_name   TEXT NOT NULL,
+        completed_at  TEXT,                     -- ISO timestamp; NULL = missed (added overnight)
+        PRIMARY KEY (date, chore_id, member_id)
+    );
+    INSERT INTO chore_history (date, chore_id, member_id, chore_name, member_name, completed_at)
+        SELECT cc.date, cc.chore_id, cc.member_id, c.name, m.name, cc.completed_at
+        FROM chore_completions cc
+        JOIN chores c ON c.id = cc.chore_id JOIN members m ON m.id = cc.member_id;
+    DROP TABLE chore_completions;
+
+    -- Missed chores are known from the start date on; before that there are only completed ones.
+    INSERT INTO settings (key, value) VALUES
+        ('chore_history_start', date('now', 'localtime')),
+        ('chore_history_through', date('now', 'localtime', '-1 day'));   -- last day recorded
+
+    CREATE TABLE members_new (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        name        TEXT NOT NULL,
+        color       TEXT NOT NULL,              -- '#rrggbb'
+        sort_order  INTEGER NOT NULL DEFAULT 0,
+        birthday    TEXT                        -- ISO date of birth, or NULL
+    );
+    INSERT INTO members_new (id, name, color, sort_order, birthday)
+        SELECT id, name, color, sort_order, birthday FROM members;
+    DROP TABLE members;
+    ALTER TABLE members_new RENAME TO members;
+
+    CREATE TABLE chores_new (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        name             TEXT NOT NULL,
+        cyclical         INTEGER NOT NULL DEFAULT 0,
+        weekdays         TEXT,                  -- cyclical only: CSV of 0-6, Monday = 0
+        start_date       TEXT,                  -- cyclical only: rotation anchor (ISO date)
+        rotation_offset  INTEGER NOT NULL DEFAULT 0,
+        date             TEXT,                  -- non-cyclical only: ISO date
+        active           INTEGER NOT NULL DEFAULT 1
+    );
+    INSERT INTO chores_new (id, name, cyclical, weekdays, start_date, rotation_offset, date, active)
+        SELECT id, name, cyclical, weekdays, start_date, rotation_offset, date, active FROM chores;
+    DROP TABLE chores;
+    ALTER TABLE chores_new RENAME TO chores;
+    """,
 ]
 
 

@@ -2,6 +2,8 @@
 # Update the app from GitHub. Runs nightly at 3:00 am (family-calendar-update.timer);
 # also fine to run by hand over SSH:  ~/family-calendar/deploy/update.sh
 #
+#  0. Save yesterday's missed chores to the chore history (record_chores.py). Done first,
+#     so it happens even with no update or no internet. A failure doesn't stop the update.
 #  1. Fetch main. Stop if there's nothing new.
 #  2. Back up the database, fast-forward to the new commit, install Python packages if
 #     requirements.txt changed, restart the app.
@@ -37,6 +39,11 @@ if [ -f "$LOG" ] && [ "$(wc -l < "$LOG")" -gt 1000 ]; then
 fi
 
 cd "$APP_DIR" || exit 1
+
+if ! "$APP_DIR/.venv/bin/python" "$APP_DIR/deploy/record_chores.py"; then
+  log "Couldn't record yesterday's chores. See: journalctl --user -u family-calendar-update -n 50"
+fi
+
 if ! git fetch --quiet origin "$BRANCH"; then
   log "Update check failed: couldn't reach GitHub."
   exit 1
