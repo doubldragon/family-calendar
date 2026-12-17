@@ -55,12 +55,35 @@ A few things to know:
 
 ## 4. Chores
 
-Today's chores appear in the right-hand column, each in the color of the person doing it. Two
-kinds:
+Today's chores appear in the right-hand column, each in the color of the person doing it. A
+chore shared by several people uses your shared calendar's color, with a circle for each person.
+Two kinds:
 
 - **Rotating:** choose the people in turn order and the days it happens (e.g. Mon, Wed, Fri).
   Each time it comes round, it moves to the next person. **Next up** sets who goes first.
 - **Specific dates:** one-off jobs on the dates you pick. Everyone chosen is shown.
+  They also appear under **Upcoming:** below today's chores for the 3 days before,
+  grouped by day.
+
+### Checking off chores
+
+Scan the **QR code** on the calendar with a phone on your home Wi-Fi, or open `/chores` at the
+same address as the admin page, e.g. `http://192.168.1.50:5000/chores`. Bookmark it or add it to
+the phone's home screen to skip the scan next time.
+
+- **Today's Chores:** tap a chore to check it off, and tap again to undo. A shared chore has a
+  row for each person, so everyone checks off their own part.
+- **Tomorrow's Chores:** a preview. These can't be checked off ahead of time.
+
+The calendar follows within about 10 seconds. A finished chore is crossed out, changes
+from a solid bar to an outline, and moves to the bottom of Today's Chores. On a shared chore,
+each person's circle moves to the right and looks pressed in when they're done. The chore is
+finished once everyone is.
+
+There's no PIN on this page: anyone on your home network can check off any chore.
+
+The QR code sits in the last day on the calendar that has no events, so it moves around. It only
+works on your home network, because it points to the Pi's IP address.
 
 ## 5. Weather
 

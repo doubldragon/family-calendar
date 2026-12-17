@@ -5,3 +5,4 @@ icalendar>=5.0
 recurring-ical-events>=2.2
 APScheduler>=3.10,<4
 Pillow>=10
+segno>=1.6

@@ -3,11 +3,11 @@
 A wall display for the kitchen, run on a Raspberry Pi with a monitor. It shows:
 
 - a calendar of the next few weeks, built from each family member's calendar feeds (ICS) and color-coded by person
-- today's chores, rotating between people automatically
+- today's chores, rotating between people automatically, plus one-off chores coming up in the next few days
 - the weather and a photo slideshow from a shared iCloud or Google Photos album
 - birthdays
 
-Everything is set up from an admin page that any phone or computer on the home network can open, protected by a PIN.
+Everything is set up from an admin page that any phone or computer on the home network can open, protected by a PIN. Family members check off their chores from a phone by scanning the QR code on the calendar.
 
 Built with Python (Flask) and SQLite, with plain HTML, CSS and JavaScript.
 

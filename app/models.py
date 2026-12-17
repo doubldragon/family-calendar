@@ -1,6 +1,6 @@
 """Data access helpers."""
 
-from datetime import date
+from datetime import date, datetime, timedelta
 
 from . import chores as rules
 from .db import get_db
@@ -264,10 +264,18 @@ def delete_chore(chore_id):
 
 
 def chores_for_day(day: date):
-    """Bars to show on `day`: [{"chore": name, "member": member dict}], in display order.
+    """Bars to show on `day`: [{"id", "chore": name, "members": [member dict]}], by chore name.
 
-    Rotating chores contribute their one person; specific-date chores one bar per assignee.
+    Rotating chores list their one person; specific-date chores everyone assigned.
+    Each member has a "done" flag: whether they've checked the chore off for that day.
     """
+    done = {(r["chore_id"], r["member_id"]) for r in get_db().execute(
+        "SELECT chore_id, member_id FROM chore_completions WHERE date = ?", (day.isoformat(),))}
+
+    def bar(chore, members):
+        return {"id": chore["id"], "chore": chore["name"],
+                "members": [m | {"done": (chore["id"], m["id"]) in done} for m in members]}
+
     bars = []
     for chore in list_chores():
         if not chore["active"]:
@@ -276,10 +284,43 @@ def chores_for_day(day: date):
             person = rules.assignee_on(chore["start_date"], chore["rotation_offset"],
                                        chore["weekdays"], chore["assignees"], day)
             if person:
-                bars.append({"chore": chore["name"], "member": person})
-        elif chore["date"] == day:
-            bars.extend({"chore": chore["name"], "member": m} for m in chore["assignees"])
+                bars.append(bar(chore, [person]))
+        elif chore["date"] == day and chore["assignees"]:
+            bars.append(bar(chore, chore["assignees"]))
     return bars
+
+
+def set_chore_done(chore_id, member_id, day: date, done: bool, now: datetime) -> bool:
+    """Check a chore off (or uncheck it) for one person on one day.
+
+    False if that person doesn't have that chore that day.
+    """
+    if not any(b["id"] == chore_id and any(m["id"] == member_id for m in b["members"])
+               for b in chores_for_day(day)):
+        return False
+    db = get_db()
+    with db:
+        if done:
+            db.execute("INSERT OR IGNORE INTO chore_completions (chore_id, member_id, date, completed_at)"
+                       " VALUES (?, ?, ?, ?)", (chore_id, member_id, day.isoformat(), now.isoformat()))
+        else:
+            db.execute("DELETE FROM chore_completions WHERE chore_id = ? AND member_id = ? AND date = ?",
+                       (chore_id, member_id, day.isoformat()))
+    return True
+
+
+def upcoming_dated_chores(today: date, days: int):
+    """Specific-date chores due in the `days` days after `today` (today itself excluded).
+
+    Same bars as chores_for_day plus "date", soonest first. Rotating chores are left out.
+    """
+    last = today + timedelta(days=days)
+    due = [c for c in list_chores()
+           if c["active"] and not c["cyclical"] and c["assignees"] and c["date"]
+           and today < c["date"] <= last]
+    due.sort(key=lambda c: c["date"])   # stable: keeps list_chores' order within a day
+    return [{"id": c["id"], "chore": c["name"], "date": c["date"],
+             "members": [m | {"done": False} for m in c["assignees"]]} for c in due]
 
 
 # --- Colors in use -----------------------------------------------------------
@@ -312,6 +353,13 @@ def list_calendars():
     return get_db().execute(
         _CALENDAR_SELECT + " ORDER BY m.sort_order IS NULL, m.sort_order, c.name COLLATE NOCASE"
     ).fetchall()
+
+
+def shared_color():
+    """Color of the shared calendar (first by name if there are several), or None."""
+    row = get_db().execute("SELECT color FROM calendars WHERE member_id IS NULL AND enabled = 1"
+                           " ORDER BY name COLLATE NOCASE LIMIT 1").fetchone()
+    return row["color"] if row else None
 
 
 def get_calendar(calendar_id):

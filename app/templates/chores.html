@@ -1,0 +1,43 @@
+{# Phone page: check off today's chores. Anyone on the home network can use it (no PIN). #}
+{% macro bar(c, members) %}
+<span class="chore" style="background: {{ c.color }}; color: {{ c.text }}">
+  <span class="name">{{ c.chore }}</span>
+  <span class="who">
+    {%- if members | length == 1 %}{{ members[0].name }}
+    {%- else %}{% for m in members %}<span class="initial" title="{{ m.name }}" style="background: {{ m.color }}; color: {{ m.text }}">{{ m.name[0] | upper }}</span>{% endfor %}
+    {%- endif -%}
+  </span>
+</span>
+{% endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chores</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/chore.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/chores-page.css') }}">
+  <style>:root { --theme-bg: {{ theme.bg }}; --theme-secondary: {{ theme.secondary }}; }</style>
+</head>
+<body data-date="{{ today.isoformat() }}">
+  <h1>Today's Chores</h1>
+  <p id="error" class="error" role="alert" hidden></p>
+  {% for c, m in rows %}
+  <label class="row">
+    <input type="checkbox" autocomplete="off" data-url="{{ url_for('display.chore_done', chore_id=c.id) }}"
+           data-member="{{ m.id }}"{{ " checked" if m.done }}>
+    {{ bar({"chore": c.chore, "color": m.color, "text": m.text}, [m]) }}
+  </label>
+  {% else %}
+  <p class="empty">No chores today</p>
+  {% endfor %}
+
+  <h1>Tomorrow's Chores</h1>
+  {% for c in tomorrow %}
+  <div class="row">{{ bar(c, c.members) }}</div>
+  {% else %}
+  <p class="empty">No chores tomorrow</p>
+  {% endfor %}
+  <script src="{{ url_for('static', filename='js/chores.js') }}"></script>
+</body>
+</html>

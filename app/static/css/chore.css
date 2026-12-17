@@ -1,0 +1,19 @@
+/* Chore bars, shared by the wall display and the phone page (/chores) so they look the same.
+   The page sets --s (the size unit) and --chore-scale (1 = normal). */
+.chore { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--s) * 1);
+         min-height: calc(var(--s) * 4.6 * var(--chore-scale)); padding: 0 calc(var(--s) * 1.2); 
+         border-radius: calc(var(--s) * .8); font-size: calc(var(--s) * 1.9 * var(--chore-scale)); font-weight: 700; }
+.chore .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chore .who { flex: none; display: flex; gap: calc(var(--s) * .4 * var(--chore-scale)); font-weight: 600; }
+.chore .initial { display: grid; place-items: center; width: calc(var(--s) * 3 * var(--chore-scale)); aspect-ratio: 1;
+                  border-radius: 50%; line-height: 1;
+                  font-size: calc(var(--s) * 1.5 * var(--chore-scale)); font-weight: 700; }
+/* A person who's done their part of a shared chore: a pressed-in circle, 60% lighter than
+   whatever is behind it, with the initial in their color (set by display.js). */
+.chore .initial.done { background: rgb(255 255 255 / .6);
+                       box-shadow: inset 0 calc(var(--s) * .15) calc(var(--s) * .4) rgb(0 0 0 / .4); }
+/* Finished: an outline in the bar's color (set as the text color), with the chore and the
+   person's name crossed out. Initials on a shared chore aren't crossed out. */
+.chore.done { background: transparent; border: calc(var(--s) * .25) solid currentColor;
+              padding: 0 calc(var(--s) * .95); }   /* less the border, so text lines up with filled bars */
+.chore.done .name, .chore.done .who:not(:has(.initial)) { text-decoration: line-through; }
