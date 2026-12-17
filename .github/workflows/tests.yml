@@ -1,0 +1,32 @@
+# Runs the test suite on every pull request, and on main after a merge.
+# The branch rule for main requires both jobs to pass: "tests (3.11)" and "tests (3.13)".
+# If the versions change, update the rule too.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: tests (${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.13"]   # Raspberry Pi OS Bookworm and Trixie
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: node --version   # the display.js tests are skipped without Node, so fail here instead
+      - run: python -m pytest -rs

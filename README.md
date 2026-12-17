@@ -42,6 +42,8 @@ Local data lives in `dev-data/`, which git ignores. Add `?date=2026-12-25&time=0
 .venv/bin/python -m pytest
 ```
 
+GitHub runs these on every pull request ([tests.yml](.github/workflows/tests.yml)).
+
 ## Layout
 
 | Folder | What's in it |

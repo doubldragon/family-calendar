@@ -1,8 +1,10 @@
 """Display page, /api/display, and dev-only options."""
 
 import json
+import os
 import shutil
 import subprocess
+import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -169,10 +171,9 @@ def test_dev_sample_feed_only_in_dev(app, dev_app):
 
 
 def test_seed_script(tmp_path):
-    env = {"FAMCAL_DATA_DIR": str(tmp_path), "PATH": "/usr/bin:/bin"}
+    env = os.environ | {"FAMCAL_DATA_DIR": str(tmp_path)}
     root = Path(__file__).resolve().parent.parent
-    py = root / ".venv" / "bin" / "python"
-    run = lambda *a: subprocess.run([str(py), str(root / "scripts" / "seed_dev.py"), *a],
+    run = lambda *a: subprocess.run([sys.executable, str(root / "scripts" / "seed_dev.py"), *a],
                                     env=env, capture_output=True, text=True)
     first = run()
     assert first.returncode == 0, first.stderr
