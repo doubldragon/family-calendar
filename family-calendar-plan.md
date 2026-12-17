@@ -66,6 +66,7 @@ family-calendar/
     kiosk-autostart.sh
     install.sh
     update.sh                  pull + install + restart + health check + rollback
+    record_chores.py           nightly: save yesterday's missed chores (run by update.sh)
     backup.sh                  SQLite online backup into backups/ (nightly keeps 14, pre-update keeps 5)
     leds.sh                    Pi power/activity lights on|off (installed as /usr/local/sbin/family-calendar-leds)
     (install.sh writes the user timers family-calendar-backup (2:30 am) and
@@ -87,7 +88,7 @@ family-calendar/
 - **events_cache**: calendar_id, uid, start, end, all_day, summary (rebuilt on each fetch)
 - **chores**: id, name, cyclical (bool), weekdays (cyclical only: CSV of 0–6, Mon = 0), start_date + rotation_offset (cyclical: rotation anchor), date (non-cyclical only: one date per chore), active
 - **chore_assignees**: chore_id, member_id, position (rotation order)
-- **chore_completions**: chore_id, member_id, date (the three together are the key), completed_at. A row exists only while the box is checked. Kept as history; deleted with the chore or member
+- **chore_history**: date, chore_id, member_id (the three together are the key), chore_name, member_name, completed_at (empty = missed). One row per person per chore per day. No foreign keys: it's kept when a chore or member is deleted, so those two tables never reuse an id
 - **settings**: key/value, only `admin_pin_hash` for now (everything else lives in `settings.toml`)
 - The DB file lives at `~/family-calendar-data/app.db`, never inside the repo.
 
@@ -160,6 +161,12 @@ family-calendar/
 - Each tap saves straight away (`PUT /api/chores/<id>/done`). If it can't be saved, the box flips back with a message. The server only accepts today's date and a person who has that chore today, so a page left open overnight reloads instead of marking the wrong day. The page also reloads when the phone comes back to it.
 - The API takes JSON only, so another website can't submit it from someone's browser.
 
+### 4c. Chore history (added 2026-12-17)
+- Checking a chore saves its `chore_history` row right away; unchecking deletes it. At 3:00 am `models.record_chore_history` adds a missed row for each of **yesterday's** chores not checked off, using the chore list as it stands then. So a chore deleted during the day doesn't count as missed, but stays if it was checked off.
+- Each day is recorded once (`chore_history_through` in settings), so later edits don't change the past. A rotating chore created or edited after the day being recorded is left out: the rotation restarts on edit, so who was due is no longer known.
+- Skipped nights are caught up on the next run. Days before yesterday without any checks are left out (the Pi was probably off).
+- `chore_history_start` in settings is the first day with complete data. Earlier rows are completed chores only.
+
 ### 5. Auth
 - On first run, `/admin` asks for a PIN to be set. It is stored as a hash (werkzeug).
 - All admin routes require a session that has entered the PIN. `/display` and `/api/display` stay open.
@@ -207,6 +214,7 @@ family-calendar/
 **Settings outside the code:** `~/family-calendar-data/settings.toml` holds the layout split, number of calendar weeks, screen hours, weather units and color threshold. (The weather location is set on the admin page instead.) git doesn't track it, so updates never overwrite it. Changing it means editing it over SSH, then `sudo systemctl restart family-calendar`. `config.py` falls back to built-in defaults for any missing key.
 
 **Auto-update (`update.sh`, run nightly at 3:00 am by a systemd user timer while the screen is off):** ✓
+0. Record yesterday's missed chores (`record_chores.py`, see 4c). First, so it doesn't depend on there being an update or internet. A failure is logged and the update continues.
 1. `git fetch`. If there are no new commits on `main`, stop. If the new commit is the one recorded in `update-skip` (it failed before), stop.
 2. Take a `pre-update` database backup and note the schema version. Fast-forward only (`git merge --ff-only`); if the Pi's copy has local changes, stop and log it.
 3. Run `pip install -r requirements.txt` if that file changed.
@@ -292,7 +300,7 @@ Goal: a public GitHub repo that another family can fork and set up from the docs
 8. Auto-update (`update.sh`, `/healthz`, rollback, timer), DB migrations, nightly backups, version on the admin page ✓ (tested locally against a fake remote; real-Pi run pending)
 
 ## Verification
-- `pytest`: color distance (near-identical colors rejected, distinct ones allowed); cyclical rotation (Monday-only advances weekly, multi-weekday advances per occurrence, wraps around, re-anchor keeps order); non-cyclical chores show on their dates and as upcoming; checking chores off (shared chores, order, only today, no PIN), the QR code and where it goes; ICS expansion of a sample recurring `.ics` file; weather parsing with a mocked Open-Meteo response; album links, iCloud (redirect, video skip, size choice) and Google page parsing with fake responses, sync add/remove/keep-on-error, on-demand fetch, cache pruning and the outage fallback.
+- `pytest`: color distance (near-identical colors rejected, distinct ones allowed); cyclical rotation (Monday-only advances weekly, multi-weekday advances per occurrence, wraps around, re-anchor keeps order); non-cyclical chores show on their dates and as upcoming; checking chores off (shared chores, order, only today, no PIN), the nightly chore history (missed chores, edits, deletions, skipped nights), the QR code and where it goes; ICS expansion of a sample recurring `.ics` file; weather parsing with a mocked Open-Meteo response; album links, iCloud (redirect, video skip, size choice) and Google page parsing with fake responses, sync add/remove/keep-on-error, on-demand fetch, cache pruning and the outage fallback.
 - Photos with real albums: iCloud confirmed with a real 154-photo album (2026-11-30), and an iOS 27 `photos.icloud.com/shared/album/` link with an 18-photo album (2026-11-30). Google Photos still to try with a real album.
 - Screen schedule: run `screen-off.sh` / `screen-on.sh` by hand on the Pi, then check `systemctl --user list-timers`.
 - Locally: run `./scripts/dev.sh` and `seed_dev.py`. Open `/display?frame=1920x1080` and step through `?date=` values to check rotation and the month grid. Confirm the dev options do nothing without `FAMCAL_DEV=1`.
@@ -302,6 +310,7 @@ Goal: a public GitHub repo that another family can fork and set up from the docs
 - On the Pi: reboot and confirm it boots into the kiosk display with no manual steps and that the admin page is reachable from another computer.
 
 ## Open questions / future ideas
+- **Chore stats page** (admin only, behind the PIN): completion percentages from `chore_history`, counting only days from `chore_history_start`. Include a way to correct past days, since phones can only change today.
 - Admin UI for `settings.toml` (layout split, screen hours, weather units), if needed later.
 - More weather (hourly or a multi-day forecast), maybe later.
 - Copy backups off the Pi automatically?

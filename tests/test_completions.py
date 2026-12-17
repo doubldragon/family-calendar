@@ -1,6 +1,6 @@
 """Checking chores off: /chores (phones), its API, the display's view of it, and the QR code."""
 
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
@@ -100,18 +100,89 @@ def test_page_with_no_chores(web):
     assert "No chores today" in html and "No chores tomorrow" in html
 
 
-def test_deleting_chore_or_member_removes_completions(dev_app, web, ids):
-    for member in ("alex", "blair"):
-        mark(web, ids["rake"], ids[member])
-    mark(web, ids["dishes"], ids["alex"])
+# --- History -------------------------------------------------------------------
+# Wednesday 2026-12-09 is the first day to record. A blank completion is a missed chore.
+
+D9, D10, D11, D12 = (date(2026, 12, d) for d in (9, 10, 11, 12))
+
+
+@pytest.fixture
+def ctx(dev_app, ids):
     with dev_app.test_request_context():
-        count = lambda: db.get_db().execute("SELECT COUNT(*) FROM chore_completions").fetchone()[0]
-        assert count() == 3
-        models.delete_chore(ids["dishes"])
-        assert count() == 2
-        with db.get_db() as conn:
-            conn.execute("DELETE FROM members WHERE id = ?", (ids["alex"],))
-        assert count() == 1
+        models.set_setting("chore_history_through", "2026-12-08")
+        yield
+
+
+def check(ids, chore, member, day=D9, done=True):
+    assert models.set_chore_done(ids[chore], ids[member], day, done, datetime(2026, 12, day.day, 18))
+
+
+def history(day=None):
+    return [(r["date"][-2:], r["chore_name"], r["member_name"], r["completed_at"] is not None)
+            for r in db.get_db().execute("SELECT * FROM chore_history ORDER BY date, chore_name, member_name")
+            if day is None or r["date"] == day.isoformat()]
+
+
+def test_missed_chores_are_recorded_after_the_day(ctx, ids):
+    check(ids, "rake", "blair")
+    assert models.record_chore_history(D9) == 0                # the day isn't over
+    assert history() == [("09", "Rake", "Blair", True)]
+    assert models.record_chore_history(D10) == 2
+    expected = [("09", "Dishes", "Alex", False), ("09", "Rake", "Alex", False), ("09", "Rake", "Blair", True)]
+    assert history() == expected
+    assert models.record_chore_history(D10) == 0               # twice is fine
+    assert history() == expected
+
+
+def test_unchecked_again_counts_as_missed(ctx, ids):
+    check(ids, "dishes", "alex")
+    check(ids, "dishes", "alex", done=False)
+    assert history() == []
+    models.record_chore_history(D10)
+    assert ("09", "Dishes", "Alex", False) in history()
+
+
+def test_changes_during_the_day(ctx, ids):
+    check(ids, "rake", "alex")
+    models.delete_chore(ids["rake"])                           # Alex had done it, Blair hadn't
+    models.update_rotating_chore(ids["dishes"], "Plates", [ids["alex"], ids["blair"]],
+                                 list(range(7)), ids["blair"], D9)
+    models.record_chore_history(D10)
+    assert history() == [("09", "Plates", "Blair", False), ("09", "Rake", "Alex", True)]
+
+
+def test_rotation_changed_after_the_day_is_left_out(ctx, ids):
+    models.update_rotating_chore(ids["dishes"], "Dishes", [ids["alex"], ids["blair"]],
+                                 list(range(7)), ids["alex"], D10)
+    models.create_rotating_chore("New", [ids["alex"]], list(range(7)), ids["alex"], D10)
+    models.record_chore_history(D10)
+    assert {row[1] for row in history()} == {"Rake"}
+
+
+def test_recorded_days_survive_edits_and_deletions(ctx, ids):
+    check(ids, "dishes", "alex")
+    models.record_chore_history(D10)
+    before = history()
+    models.update_dated_chore(ids["rake"], "Leaves", [ids["blair"]], D9)
+    models.delete_chore(ids["dishes"])
+    models.delete_member(ids["alex"], D10)
+    assert history() == before and len(before) == 3
+    models.record_chore_history(D11)
+    assert history(D9) == before
+    # A new chore or person doesn't take over a deleted one's history
+    assert models.create_member("Casey", "#3cb44b") > ids["blair"]
+    last = models.create_dated_chores("X", [ids["blair"]], [D11])[0]
+    models.delete_chore(last)
+    assert models.create_dated_chores("Y", [ids["blair"]], [D11])[0] > last
+
+
+def test_skipped_nights_are_caught_up(ctx, ids):
+    check(ids, "dishes", "alex")                               # 9th: in use. 10th: no checks at all
+    models.record_chore_history(D12)
+    assert history(D9) == [("09", "Dishes", "Alex", True), ("09", "Rake", "Alex", False),
+                           ("09", "Rake", "Blair", False)]
+    assert history(D10) == []                                  # the Pi was probably off
+    assert history(D11) == [("11", "Dishes", "Alex", False)]   # yesterday always counts
 
 
 def test_qr_code(web, monkeypatch):

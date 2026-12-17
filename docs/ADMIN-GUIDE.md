@@ -82,6 +82,10 @@ finished once everyone is.
 
 There's no PIN on this page: anyone on your home network can check off any chore.
 
+Each night the Pi also saves which of the day's chores weren't checked off, so completion
+percentages can be added later. Nothing shows this history yet. It's kept even if you delete the
+chore or the person.
+
 The QR code sits in the last day on the calendar that has no events, so it moves around. It only
 works on your home network, because it points to the Pi's IP address.
 

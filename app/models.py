@@ -270,7 +270,8 @@ def chores_for_day(day: date):
     Each member has a "done" flag: whether they've checked the chore off for that day.
     """
     done = {(r["chore_id"], r["member_id"]) for r in get_db().execute(
-        "SELECT chore_id, member_id FROM chore_completions WHERE date = ?", (day.isoformat(),))}
+        "SELECT chore_id, member_id FROM chore_history WHERE date = ? AND completed_at IS NOT NULL",
+        (day.isoformat(),))}
 
     def bar(chore, members):
         return {"id": chore["id"], "chore": chore["name"],
@@ -295,18 +296,55 @@ def set_chore_done(chore_id, member_id, day: date, done: bool, now: datetime) ->
 
     False if that person doesn't have that chore that day.
     """
-    if not any(b["id"] == chore_id and any(m["id"] == member_id for m in b["members"])
-               for b in chores_for_day(day)):
+    names = next(((b["chore"], m["name"]) for b in chores_for_day(day) if b["id"] == chore_id
+                  for m in b["members"] if m["id"] == member_id), None)
+    if names is None:
         return False
     db = get_db()
     with db:
         if done:
-            db.execute("INSERT OR IGNORE INTO chore_completions (chore_id, member_id, date, completed_at)"
-                       " VALUES (?, ?, ?, ?)", (chore_id, member_id, day.isoformat(), now.isoformat()))
+            db.execute("INSERT OR IGNORE INTO chore_history"
+                       " (date, chore_id, member_id, chore_name, member_name, completed_at)"
+                       " VALUES (?, ?, ?, ?, ?, ?)",
+                       (day.isoformat(), chore_id, member_id, *names, now.isoformat()))
         else:
-            db.execute("DELETE FROM chore_completions WHERE chore_id = ? AND member_id = ? AND date = ?",
-                       (chore_id, member_id, day.isoformat()))
+            db.execute("DELETE FROM chore_history WHERE date = ? AND chore_id = ? AND member_id = ?",
+                       (day.isoformat(), chore_id, member_id))
     return True
+
+
+def record_chore_history(today: date) -> int:
+    """Add a "missed" row for every chore not checked off, up to yesterday. Returns how many.
+
+    Runs nightly (deploy/update.sh). Each day is recorded once and existing rows are never
+    changed, so later edits to chores don't rewrite the past. Skipped nights are caught up.
+    """
+    yesterday = today - timedelta(days=1)
+    day = date.fromisoformat(get_setting("chore_history_through")) + timedelta(days=1)
+    if day > yesterday:
+        return 0
+    db = get_db()
+    added = 0
+    with db:
+        while day <= yesterday:
+            iso = day.isoformat()
+            # An older day without a single check: the Pi was probably off, so don't count it.
+            if day == yesterday or db.execute(
+                    "SELECT 1 FROM chore_history WHERE date = ?", (iso,)).fetchone():
+                # Rotations created or edited after that day: who was due can't be known any more.
+                unknown = {r["id"] for r in db.execute(
+                    "SELECT id FROM chores WHERE cyclical = 1 AND start_date > ?", (iso,))}
+                missed = [(iso, bar["id"], m["id"], bar["chore"], m["name"])
+                          for bar in chores_for_day(day) if bar["id"] not in unknown
+                          for m in bar["members"] if not m["done"]]
+                db.executemany(
+                    "INSERT OR IGNORE INTO chore_history (date, chore_id, member_id, chore_name, member_name)"
+                    " VALUES (?, ?, ?, ?, ?)", missed)
+                added += len(missed)
+            day += timedelta(days=1)
+        db.execute("UPDATE settings SET value = ? WHERE key = 'chore_history_through'",
+                   (yesterday.isoformat(),))
+    return added
 
 
 def upcoming_dated_chores(today: date, days: int):
