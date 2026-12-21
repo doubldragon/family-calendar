@@ -13,6 +13,11 @@ Rotating (cyclical) chores
 
 Specific-date chores
     One date each. Every assignee does it on that date.
+
+Vacations
+    The functions below take an optional `skip`: a set of vacation dates. A skipped day
+    isn't scheduled and doesn't count as a turn, so the rotation picks up after a vacation
+    with whoever was next before it.
 """
 
 from datetime import date, timedelta
@@ -40,60 +45,66 @@ def describe_weekdays(weekdays: list[int]) -> str:
     return ", ".join(WEEKDAY_NAMES[d] for d in weekdays)
 
 
-def count_occurrences(start: date, end: date, weekdays: list[int]) -> int:
-    """Number of days d with start <= d < end whose weekday is in `weekdays`.
+def count_occurrences(start: date, end: date, weekdays: list[int], skip=frozenset()) -> int:
+    """Number of days d with start <= d < end whose weekday is in `weekdays`, not in `skip`.
 
     Negative if end is before start (needed when looking at past dates).
     """
     if end < start:
-        return -count_occurrences(end, start, weekdays)
+        return -count_occurrences(end, start, weekdays, skip)
     days = (end - start).days
     full_weeks, remainder = divmod(days, 7)
     wanted = set(weekdays)
     count = full_weeks * len(wanted)
     first = start.weekday()
     count += sum(1 for i in range(remainder) if (first + i) % 7 in wanted)
-    return count
+    return count - sum(1 for d in skip if start <= d < end and d.weekday() in wanted)
 
 
-def is_scheduled(day: date, weekdays: list[int]) -> bool:
-    return day.weekday() in weekdays
+def is_scheduled(day: date, weekdays: list[int], skip=frozenset()) -> bool:
+    return day.weekday() in weekdays and day not in skip
 
 
-def next_occurrence(on_or_after: date, weekdays: list[int]) -> date | None:
-    for i in range(7):
+MAX_SEARCH_DAYS = 366 + 7   # a year of vacation, plus a week
+
+
+def next_occurrence(on_or_after: date, weekdays: list[int], skip=frozenset()) -> date | None:
+    for i in range(MAX_SEARCH_DAYS if skip else 7):
         day = on_or_after + timedelta(days=i)
-        if day.weekday() in weekdays:
+        if is_scheduled(day, weekdays, skip):
             return day
     return None
 
 
-def rotation_index(start_date: date, offset: int, weekdays: list[int], n: int, day: date) -> int:
+def rotation_index(start_date: date, offset: int, weekdays: list[int], n: int, day: date,
+                   skip=frozenset()) -> int:
     """Index into the assignee list for `day` (assumes day is a scheduled day)."""
-    return (offset + count_occurrences(start_date, day, weekdays)) % n
+    return (offset + count_occurrences(start_date, day, weekdays, skip)) % n
 
 
-def assignee_on(start_date: date, offset: int, weekdays: list[int], assignees: list, day: date):
+def assignee_on(start_date: date, offset: int, weekdays: list[int], assignees: list, day: date,
+                skip=frozenset()):
     """Who does this rotating chore on `day`, or None if it isn't scheduled that day."""
-    if not assignees or not is_scheduled(day, weekdays):
+    if not assignees or not is_scheduled(day, weekdays, skip):
         return None
-    return assignees[rotation_index(start_date, offset, weekdays, len(assignees), day)]
+    return assignees[rotation_index(start_date, offset, weekdays, len(assignees), day, skip)]
 
 
-def next_up(start_date: date, offset: int, weekdays: list[int], assignees: list, today: date):
+def next_up(start_date: date, offset: int, weekdays: list[int], assignees: list, today: date,
+            skip=frozenset()):
     """(person, date) for the next scheduled day on or after today, or (None, None)."""
-    day = next_occurrence(today, weekdays)
+    day = next_occurrence(today, weekdays, skip)
     if day is None or not assignees:
         return None, None
-    return assignee_on(start_date, offset, weekdays, assignees, day), day
+    return assignee_on(start_date, offset, weekdays, assignees, day, skip), day
 
 
 def upcoming(start_date: date, offset: int, weekdays: list[int], assignees: list,
-             today: date, count: int):
+             today: date, count: int, skip=frozenset()):
     """The next `count` (date, person) turns starting from today."""
     turns = []
-    day = next_occurrence(today, weekdays)
+    day = next_occurrence(today, weekdays, skip)
     while day is not None and len(turns) < count:
-        turns.append((day, assignee_on(start_date, offset, weekdays, assignees, day)))
-        day = next_occurrence(day + timedelta(days=1), weekdays)
+        turns.append((day, assignee_on(start_date, offset, weekdays, assignees, day, skip)))
+        day = next_occurrence(day + timedelta(days=1), weekdays, skip)
     return turns

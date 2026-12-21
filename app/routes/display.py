@@ -10,7 +10,7 @@ import segno
 from flask import (Blueprint, Response, abort, current_app, g, jsonify, redirect,
                    render_template, request, send_file, url_for)
 
-from .. import clock, models, photos, themes, weather
+from .. import clock, models, photos, screen, themes, weather
 from ..colors import text_color_for
 from ..db import get_db
 
@@ -18,7 +18,6 @@ bp = Blueprint("display", __name__)
 
 DEFAULT_REFRESH_SECONDS = 60
 UPCOMING_CHORE_DAYS = 3   # how far ahead specific-date chores are announced
-DEFAULT_SHARED_COLOR = "#6b7280"   # shared chores when there is no shared calendar
 
 
 def strip_calendar_prefix(summary: str, calendar_name: str) -> str:
@@ -110,6 +109,7 @@ def api_display():
         "color": e["color"],
         "text": text_color_for(e["color"]),
     } for e in models.events_between(grid_start.isoformat(), grid_end.isoformat())]
+    events[:0] = _vacation_events(grid_start, grid_end)
     # Shown as a banner in the day's header, not as an event.
     birthdays = models.birthdays_between(grid_start, grid_end)
 
@@ -118,6 +118,7 @@ def api_display():
 
     return jsonify(
         version=current_app.config["BOOT_ID"],
+        screen_on=_screen_on(now),   # the slideshow pauses while the screen is off
         now=now.isoformat(),
         today=today.isoformat(),
         grid_start=grid_start.isoformat(),
@@ -204,8 +205,28 @@ def _chores_url():
     return f"http://{ip}{f':{port}' if port else ''}{url_for('display.chores')}" if ip else None
 
 
+def _vacation_events(grid_start, grid_end):
+    """Vacations as all-day events in the shared color (end date exclusive, like ICS)."""
+    color = _shared_color()
+    return [{"start": v["start_date"].isoformat(),
+             "end": (v["end_date"] + timedelta(days=1)).isoformat(),
+             "all_day": True, "summary": v["name"], "who": "Vacation",
+             "color": color, "text": text_color_for(color)}
+            for v in models.list_vacations()
+            if v["start_date"] < grid_end and v["end_date"] >= grid_start]
+
+
+def _screen_on(now):
+    settings = current_app.config["SETTINGS"]
+    vacations = [(v["start_date"], v["end_date"]) for v in models.list_vacations()]
+    try:
+        return screen.screen_on_at(now, settings["screen_off"], settings["screen_on"], vacations)
+    except (ValueError, TypeError):
+        return not screen.on_vacation(now, vacations)   # bad setting: screen.py leaves it on
+
+
 def _shared_color():
-    return models.shared_color() or DEFAULT_SHARED_COLOR
+    return models.shared_color()
 
 
 def _todays_chores(today):

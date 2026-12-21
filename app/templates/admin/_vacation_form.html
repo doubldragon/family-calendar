@@ -1,0 +1,24 @@
+{# Add/edit vacation form. Needs: vacation_form, today; started (bool) when editing #}
+<form method="post" class="vacation-form"
+      action="{{ url_for('admin.edit_vacation', vacation_id=vacation.id) if vacation else url_for('admin.add_vacation') }}">
+  <label>Name
+    <input name="name" value="{{ vacation_form.name }}" maxlength="40" required placeholder="e.g. Disney, Grandma's">
+  </label>
+  <div class="date-pair">
+    <label>First day
+      {% if started %}
+      <input type="date" value="{{ vacation_form.start_date.isoformat() }}" disabled>
+      <input type="hidden" name="start_date" value="{{ vacation_form.start_date.isoformat() }}">
+      {% else %}
+      <input type="date" name="start_date" min="{{ today.isoformat() }}" required
+             value="{{ vacation_form.start_date.isoformat() if vacation_form.start_date else '' }}">
+      {% endif %}
+    </label>
+    <label>Last day
+      <input type="date" name="end_date" min="{{ today.isoformat() }}" required
+             value="{{ vacation_form.end_date.isoformat() if vacation_form.end_date else '' }}">
+    </label>
+  </div>
+  {% if started %}<p class="muted small-text">This vacation has started, so its first day can't change.</p>{% endif %}
+  <button class="primary">{{ "Save" if vacation else "Add vacation" }}</button>
+</form>

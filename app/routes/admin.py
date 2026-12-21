@@ -103,9 +103,9 @@ def _member_form():
     return name, color, birthday, name_error or error
 
 
-def _others_json(exclude_member=None, exclude_calendar=None):
+def _others_json(exclude_member=None, exclude_shared=False):
     return [{"name": label, "color": color}
-            for label, color in models.color_owners(exclude_member, exclude_calendar)]
+            for label, color in models.color_owners(exclude_member, exclude_shared)]
 
 
 @bp.route("/members", methods=["GET", "POST"])
@@ -130,8 +130,26 @@ def members():
         members=member_list,
         form=form,
         others=_others_json(),
+        shared_color=models.shared_color(),
+        shared_others=_others_json(exclude_shared=True),
         min_distance=_min_distance(),
     )
+
+
+@bp.route("/members/shared", methods=["POST"])
+@require_pin
+def shared_color():
+    """The one color for shared calendars, shared chores and vacations."""
+    color = normalize_hex(request.form.get("color"))
+    conflict = color and closest_conflict(color, models.color_owners(exclude_shared=True), _min_distance())
+    if color is None:
+        flash("Pick a color.", "error")
+    elif conflict:
+        flash(f"That color is too close to {conflict[0]}'s. Pick a more different color.", "error")
+    else:
+        models.set_shared_color(color)
+        flash("Saved the shared color.", "ok")
+    return redirect(url_for("admin.members"))
 
 
 @bp.route("/members/<int:member_id>/edit", methods=["GET", "POST"])
@@ -277,8 +295,7 @@ def chores():
         person, day = models.chore_next_up(c, now)
         c["next_person"], c["next_date"] = person, day
         c["schedule"] = rules.describe_weekdays(c["weekdays"])
-        c["upcoming"] = rules.upcoming(c["start_date"], c["rotation_offset"],
-                                       c["weekdays"], c["assignees"], now, 4)
+        c["upcoming"] = models.chore_upcoming(c, now, 4)
         rotating.append(c)
     dated = [c for c in all_chores if not c["cyclical"]]
     upcoming_dated = sorted((c for c in dated if c["date"] >= now), key=lambda c: (c["date"], c["name"]))
@@ -341,8 +358,8 @@ def delete_chore(chore_id):
 
 # --- Calendars ---------------------------------------------------------------
 
-def _parse_calendar_form(exclude_calendar=None):
-    """Returns (values, error). values: name, url, member_id (None = shared), color, enabled."""
+def _parse_calendar_form():
+    """Returns (values, error). values: name, url, member_id (None = shared), enabled."""
     f = request.form
     owner = f.get("owner", "")
     values = {
@@ -351,7 +368,6 @@ def _parse_calendar_form(exclude_calendar=None):
         "raw_url": f.get("url", "").strip(),
         "member_id": int(owner) if owner.isdigit() else None,
         "shared": owner == "shared",
-        "color": normalize_hex(f.get("color")),
         # Edit form sends a hidden "0" plus the checkbox's "1" when ticked; add form sends neither.
         "enabled": "1" in f.getlist("enabled") if "enabled" in f else True,
     }
@@ -361,15 +377,7 @@ def _parse_calendar_form(exclude_calendar=None):
         return values, f"Calendar name must be {MAX_NAME_LEN} characters or fewer."
     if values["url"] is None:
         return values, "Paste a calendar link starting with https:// or webcal://."
-    if values["shared"]:
-        if values["color"] is None:
-            return values, "Pick a color for the shared calendar."
-        conflict = closest_conflict(values["color"],
-                                    models.color_owners(exclude_calendar=exclude_calendar),
-                                    _min_distance())
-        if conflict:
-            return values, f"That color is too close to {conflict[0]}'s. Pick a more different color."
-    elif values["member_id"] is None or models.get_member(values["member_id"]) is None:
+    if not values["shared"] and (values["member_id"] is None or models.get_member(values["member_id"]) is None):
         return values, "Choose who the calendar is for."
     return values, None
 
@@ -379,38 +387,134 @@ def _refresh_one(calendar_id):
     return ics.refresh_calendar(get_db(), calendar_id, cal["url"], today())
 
 
-def _calendar_form_context(form, exclude_calendar=None):
+def _calendar_form_context(form):
     return {
         "form": form,
         "members": models.list_members(),
-        "others": _others_json(exclude_calendar=exclude_calendar),
-        "min_distance": _min_distance(),
         "display_url": ics.display_url,
+        "shared_color": models.shared_color(),
     }
 
 
 @bp.route("/calendars", methods=["GET", "POST"])
 @require_pin
 def calendars():
-    form = {"name": "", "raw_url": "", "member_id": None, "shared": False,
-            "color": suggest_color([c for _, c in models.color_owners()]), "enabled": True}
+    form = None
     if request.method == "POST":
         values, error = _parse_calendar_form()
         if error:
             flash(error, "error")
-            form = {**values, "color": values["color"] or form["color"]}
+            form = values
         else:
             cid = models.create_calendar(values["name"], values["url"],
-                                         None if values["shared"] else values["member_id"],
-                                         values["color"])
+                                         None if values["shared"] else values["member_id"])
             count, fetch_error = _refresh_one(cid)
             if fetch_error:
                 flash(f"Added {values['name']}, but it couldn't be loaded yet: {fetch_error}", "error")
             else:
                 flash(f"Added {values['name']} ({count} events).", "ok")
             return redirect(url_for("admin.calendars"))
-    return render_template("admin/calendars.html", calendars=models.list_calendars(),
-                           **_calendar_form_context(form))
+    return _calendars_page(form)
+
+
+def _calendars_page(form=None, vacation_form=None):
+    if form is None:
+        form = {"name": "", "raw_url": "", "member_id": None, "shared": False, "enabled": True}
+    now = today()
+    vacations = models.list_vacations()
+    return render_template(
+        "admin/calendars.html", calendars=models.list_calendars(),
+        vacations=[v for v in vacations if v["end_date"] >= now],
+        past_vacations=sorted((v for v in vacations if v["end_date"] < now),
+                              key=lambda v: v["start_date"], reverse=True),
+        vacation_form=vacation_form or {"name": "", "start_date": now, "end_date": now},
+        today=now, **_calendar_form_context(form))
+
+
+# --- Vacations (on the Calendars page) ----------------------------------------------
+
+def _parse_vacation_form():
+    """Returns (values, error). Rules about the past are checked by the models."""
+    f = request.form
+    values = {"name": " ".join(f.get("name", "").split())}
+    error = None
+    for key in ("start_date", "end_date"):
+        try:
+            values[key] = date.fromisoformat(f.get(key, "").strip())
+        except ValueError:
+            values[key] = None
+            error = error or "Pick a first and last day."
+    if not values["name"]:
+        error = "Give the vacation a name."
+    elif len(values["name"]) > MAX_NAME_LEN:
+        error = f"The name must be {MAX_NAME_LEN} characters or fewer."
+    return values, error
+
+
+@bp.route("/vacations", methods=["POST"])
+@require_pin
+def add_vacation():
+    values, error = _parse_vacation_form()
+    if not error:
+        try:
+            models.create_vacation(values["name"], values["start_date"], values["end_date"], today())
+        except models.VacationError as exc:
+            error = str(exc)
+    if error:
+        flash(error, "error")
+        return _calendars_page(vacation_form=values)
+    flash(f"Added the vacation {values['name']}.", "ok")
+    return redirect(url_for("admin.calendars"))
+
+
+@bp.route("/vacations/<int:vacation_id>/edit", methods=["GET", "POST"])
+@require_pin
+def edit_vacation(vacation_id):
+    vacation = models.get_vacation(vacation_id) or abort(404)
+    now = today()
+    if vacation["end_date"] < now:
+        flash("That vacation is over and can't be changed.", "error")
+        return redirect(url_for("admin.calendars"))
+    form = vacation
+    if request.method == "POST":
+        form, error = _parse_vacation_form()
+        if models.vacation_started(vacation, now):
+            form["start_date"] = vacation["start_date"]   # fixed; the field is read-only
+        if not error:
+            try:
+                models.update_vacation(vacation_id, form["name"], form["start_date"], form["end_date"], now)
+            except models.VacationError as exc:
+                error = str(exc)
+        if not error:
+            flash(f"Saved {form['name']}.", "ok")
+            return redirect(url_for("admin.calendars"))
+        flash(error, "error")
+    return render_template("admin/vacation_edit.html", vacation=vacation, vacation_form=form,
+                           started=models.vacation_started(vacation, now), today=now)
+
+
+@bp.route("/vacations/<int:vacation_id>/end", methods=["POST"])
+@require_pin
+def end_vacation(vacation_id):
+    vacation = models.get_vacation(vacation_id) or abort(404)
+    try:
+        models.end_vacation_today(vacation_id, today())
+        flash(f"{vacation['name']} ends today. The screen comes on at noon.", "ok")
+    except models.VacationError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("admin.calendars"))
+
+
+@bp.route("/vacations/<int:vacation_id>/delete", methods=["POST"])
+@require_pin
+def delete_vacation(vacation_id):
+    vacation = models.get_vacation(vacation_id) or abort(404)
+    try:
+        models.delete_vacation(vacation_id, today())
+        flash(f"Deleted the vacation {vacation['name']}.", "ok")
+    except models.VacationError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("admin.calendars"))
 
 
 @bp.route("/calendars/<int:calendar_id>/edit", methods=["GET", "POST"])
@@ -418,24 +522,22 @@ def calendars():
 def edit_calendar(calendar_id):
     cal = models.get_calendar(calendar_id) or abort(404)
     form = {"name": cal["name"], "raw_url": cal["url"], "member_id": cal["member_id"],
-            "shared": cal["member_id"] is None,
-            "color": cal["color"] or suggest_color([c for _, c in models.color_owners()]),
-            "enabled": bool(cal["enabled"])}
+            "shared": cal["member_id"] is None, "enabled": bool(cal["enabled"])}
     if request.method == "POST":
-        values, error = _parse_calendar_form(exclude_calendar=calendar_id)
+        values, error = _parse_calendar_form()
         if error:
             flash(error, "error")
-            form = {**values, "color": values["color"] or form["color"]}
+            form = values
         else:
             models.update_calendar(calendar_id, values["name"], values["url"],
                                    None if values["shared"] else values["member_id"],
-                                   values["color"], values["enabled"])
+                                   values["enabled"])
             if values["url"] != cal["url"] and values["enabled"]:
                 _refresh_one(calendar_id)
             flash(f"Saved {values['name']}.", "ok")
             return redirect(url_for("admin.calendars"))
     return render_template("admin/calendar_edit.html", calendar=cal,
-                           **_calendar_form_context(form, exclude_calendar=calendar_id))
+                           **_calendar_form_context(form))
 
 
 @bp.route("/calendars/<int:calendar_id>/refresh", methods=["POST"])

@@ -1,5 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Calendars{% endblock %}
+{% macro vacation_dates(v) -%}
+{{ v.start_date.strftime("%a %b ") }}{{ v.start_date.day }}{% if v.end_date != v.start_date %} – {{ v.end_date.strftime("%a %b ") }}{{ v.end_date.day }}{% endif %}
+{%- endmacro %}
+
 {% block content %}
 <h1>Calendars</h1>
 
@@ -47,6 +51,55 @@
   </ul>
   {% else %}
   <p class="muted">None yet.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Vacations</h2>
+  <p class="muted">While you're away, the screen stays off (from noon on the first day until noon on the
+    last), chores are paused and nothing counts as missed. Rotations pick up where they left off.</p>
+  <p class="muted">Shown in the <span class="swatch small" style="background: {{ shared_color }}"></span>
+    shared color, set on the <a href="{{ url_for('admin.members') }}">Family members</a> page.</p>
+  {% set vacation = none %}{% set started = false %}
+  {% include "admin/_vacation_form.html" %}
+  {% if vacations %}
+  <ul class="rows">
+    {% for v in vacations %}
+    {% set on_now = v.start_date <= today %}
+    <li class="row chore-row stack-actions">
+      <span class="swatch" style="background: {{ shared_color }}"></span>
+      <div class="grow">
+        <div><strong>{{ v.name }}</strong>{% if on_now %} <span class="muted">· on now</span>{% endif %}</div>
+        <div class="muted small-text">{{ vacation_dates(v) }}</div>
+      </div>
+      <a href="{{ url_for('admin.edit_vacation', vacation_id=v.id) }}">Edit</a>
+      {% if v.start_date < today %}
+      <form method="post" action="{{ url_for('admin.end_vacation', vacation_id=v.id) }}" class="inline"
+            onsubmit='return confirm({{ ("End " ~ v.name ~ " today? The screen comes on at noon and chores start again tomorrow.") | tojson }})'>
+        <button class="link danger">End today</button>
+      </form>
+      {% else %}
+      <form method="post" action="{{ url_for('admin.delete_vacation', vacation_id=v.id) }}" class="inline"
+            onsubmit='return confirm({{ ("Delete the vacation " ~ v.name ~ "?") | tojson }})'>
+        <button class="link danger">Delete</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if past_vacations %}
+  <details class="past">
+    <summary>Past ({{ past_vacations | length }})</summary>
+    <ul class="rows">
+      {% for v in past_vacations %}
+      <li class="row chore-row">
+        <div class="grow"><strong>{{ v.name }}</strong>
+          <div class="muted small-text">{{ vacation_dates(v) }}</div></div>
+      </li>
+      {% endfor %}
+    </ul>
+  </details>
   {% endif %}
 </section>
 {% endblock %}

@@ -60,11 +60,8 @@ def test_calendar_rebuild_migration_keeps_events(tmp_path):
     db.migrate(conn)
     assert conn.execute("SELECT COUNT(*) FROM events_cache").fetchone()[0] == 1
     assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
-    # Shared calendars (no member) are allowed now, but need a color
-    conn.execute("INSERT INTO calendars (name, url, color) VALUES ('Fam', 'u', '#000075')")
-    import sqlite3, pytest
-    with pytest.raises(sqlite3.IntegrityError):
-        conn.execute("INSERT INTO calendars (name, url) VALUES ('Bad', 'u')")
+    # Shared calendars (no member) are allowed now
+    conn.execute("INSERT INTO calendars (name, url) VALUES ('Fam', 'u')")
     # Cascades still work after the rebuild
     conn.execute("DELETE FROM calendars WHERE id = 1")
     assert conn.execute("SELECT COUNT(*) FROM events_cache").fetchone()[0] == 0
@@ -102,3 +99,38 @@ def test_chore_history_migration_keeps_data(tmp_path):
     conn.execute("DELETE FROM members WHERE id = 3")
     assert rows("SELECT * FROM calendars") == rows("SELECT * FROM chore_assignees") == []
     assert len(rows("SELECT * FROM chore_history")) == 1
+
+
+def test_vacations_migration(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    db.migrate(conn)
+    conn.execute("INSERT INTO vacations (name, start_date, end_date) VALUES ('A', '2026-12-21', '2026-12-23')")
+    conn.execute("DELETE FROM vacations")
+    assert conn.execute("INSERT INTO vacations (name, start_date, end_date) VALUES ('B', '2026-12-21', "
+                        "'2026-12-23')").lastrowid == 2   # ids aren't reused
+
+
+def test_shared_color_migration(tmp_path):
+    """Migration 10: the first shared calendar's color becomes the shared color; calendars lose theirs."""
+    conn = db.connect(tmp_path / "t.db")
+    with conn:
+        for sql in db.MIGRATIONS[:9]:
+            conn.executescript(sql)
+        conn.execute("PRAGMA user_version = 9")
+        conn.execute("INSERT INTO members (id, name, color) VALUES (1, 'Alex', '#ff0000')")
+        conn.execute("INSERT INTO calendars (id, name, url, member_id) VALUES (1, 'Mine', 'u', 1)")
+        conn.execute("INSERT INTO calendars (id, name, url, color, enabled) VALUES (2, 'Aaa off', 'u', '#111111', 0)")
+        conn.execute("INSERT INTO calendars (id, name, url, color) VALUES (3, 'Zoo', 'u', '#222222')")
+        conn.execute("INSERT INTO calendars (id, name, url, color) VALUES (4, 'Holidays', 'u', '#3cb44b')")
+        conn.execute("INSERT INTO events_cache (calendar_id, start) VALUES (4, '2026-12-25')")
+    db.migrate(conn)
+    assert conn.execute("SELECT value FROM settings WHERE key = 'shared_color'").fetchone()[0] == "#3cb44b"
+    assert "color" not in [r[1] for r in conn.execute("PRAGMA table_info(calendars)")]
+    assert conn.execute("SELECT COUNT(*) FROM calendars").fetchone()[0] == 4
+    assert conn.execute("SELECT COUNT(*) FROM events_cache").fetchone()[0] == 1
+
+
+def test_no_shared_calendar_means_no_shared_color_yet(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    db.migrate(conn)
+    assert conn.execute("SELECT COUNT(*) FROM settings WHERE key = 'shared_color'").fetchone()[0] == 0

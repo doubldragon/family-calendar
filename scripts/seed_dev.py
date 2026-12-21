@@ -57,10 +57,11 @@ def main():
         models.create_dated_chores("Clean your room", [a, b, c, d], [today, today + timedelta(days=7)])
         models.create_dated_chores("Rake leaves", [b, d], [today + timedelta(days=2)])
 
+        models.set_shared_color("#911eb4")
         base = f"http://localhost:{port}/dev/sample"
         cals = [
-            models.create_calendar("Alex activities", f"{base}/alex.ics", a, None),
-            models.create_calendar("Family", f"{base}/family.ics", None, "#911eb4"),
+            models.create_calendar("Alex activities", f"{base}/alex.ics", a),
+            models.create_calendar("Family", f"{base}/family.ics", None),
         ]
         # Load events now (same parser as a real refresh) so the display isn't empty on first run.
         start, end = ics.fetch_window(today)

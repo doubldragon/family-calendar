@@ -24,10 +24,11 @@ def seed(app):
         b = models.create_member("Blair", "#000075")
         models.create_rotating_chore("Dishes", [a, b], list(range(7)), a, date(2026, 12, 7))
         models.create_dated_chores("Rake", [a, b], [date(2026, 12, 9)])
-        mine = models.create_calendar("Alex cal", "https://x/a", a, None)
-        shared = models.create_calendar("Family", "https://x/f", None, "#469990")
-        hidden = models.create_calendar("Hidden", "https://x/h", b, None)
-        models.update_calendar(hidden, "Hidden", "https://x/h", b, None, False)
+        models.set_shared_color("#469990")
+        mine = models.create_calendar("Alex cal", "https://x/a", a)
+        shared = models.create_calendar("Family", "https://x/f", None)
+        hidden = models.create_calendar("Hidden", "https://x/h", b)
+        models.update_calendar(hidden, "Hidden", "https://x/h", b, False)
         from app.db import get_db
         db = get_db()
         ics.store_events(db, mine, [
@@ -118,7 +119,7 @@ def test_shared_chore_is_one_bar_in_the_shared_color(dev_app):
     assert [m["color"] for m in d["chores"][1]["members"]] == ["#e6194b", "#000075"]
 
 
-def test_shared_chore_without_a_shared_calendar(dev_app):
+def test_shared_color_defaults_to_gray(dev_app):
     with dev_app.test_request_context():
         people = [models.create_member("Alex", "#e6194b"), models.create_member("Blair", "#000075")]
         models.create_dated_chores("Rake", people, [date(2026, 12, 9)])
@@ -313,7 +314,7 @@ def test_strip_team_prefix(summary, url, expected):
 def test_api_strips_calendar_name(dev_app):
     with dev_app.test_request_context():
         a = models.create_member("Alex", "#e6194b")
-        cal = models.create_calendar("PLD Soccer", "https://x/s", a, None)
+        cal = models.create_calendar("PLD Soccer", "https://x/s", a)
         from app.db import get_db
         ics.store_events(get_db(), cal, [{"uid": "1", "summary": "PLD Soccer - Varsity Practice",
                                           "all_day": False, "start": "2026-12-08T16:00", "end": "2026-12-08T17:00"}])

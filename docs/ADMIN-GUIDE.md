@@ -27,12 +27,15 @@ Add each person. Every member gets a **color**, used for their calendar events a
 - Text on each color is set to black or white automatically, whichever reads better.
 - **Birthday** (optional): on the day, that date on the calendar turns into a banner in their
   color with a 🎂 and their name. The year isn't shown.
+- **Shared color:** set at the bottom of the page. It's used for everything that isn't one
+  person's: events from shared calendars, chores with more than one person, and vacations. It
+  must stand apart from the members' colors too. Until you choose one, it's gray.
 
 ## 3. Calendars
 
 Each calendar is a link to an **ICS feed**: a web address that calendar apps publish for
 reading. Give it a name and choose whose it is. Events take that person's color. Choose
-**Shared** for a family calendar and give it a color of its own.
+**Shared** for a family calendar: its events use the shared color from the Members page.
 
 Where to find the link:
 
@@ -53,10 +56,26 @@ A few things to know:
   a new event can take that long to appear.
 - The Calendars page shows when each calendar was last read and any error.
 
+### Vacations
+
+Add a vacation at the bottom of the Calendars page: a name, the first day and the last day. It
+shows on the calendar like an event, in the shared color. While you're away:
+
+- **The screen stays off**, from noon on the first day until noon on the last day. The first
+  morning and the last afternoon are ordinary days, and the screen still goes off at night.
+- **Chores are paused** on every day from the first to the last. Rotating chores pick up after
+  the vacation with whoever was next before it. Specific-date chores on those days are hidden
+  (they stay on the Chores page, so you can move them), and nothing counts as missed.
+
+Days that have passed can't change, because that would change whose turn it is now. So a
+vacation can't start before today, and once it has started you can make it longer or shorter
+but not move its first day or delete it. **End today** finishes it early: the screen comes on at
+noon and chores start again tomorrow.
+
 ## 4. Chores
 
 Today's chores appear in the right-hand column, each in the color of the person doing it. A
-chore shared by several people uses your shared calendar's color, with a circle for each person.
+chore shared by several people uses the shared color, with a circle for each person.
 Two kinds:
 
 - **Rotating:** choose the people in turn order and the days it happens (e.g. Mon, Wed, Fri).
@@ -107,7 +126,8 @@ it's hidden.
   photos of a very large album come through.
 
 New photos added to the album appear within the hour. You can also set how often the photo
-changes.
+changes. The slideshow pauses while the screen is off, at night and on vacation, so no photos are
+downloaded then.
 
 ## 7. Theme (optional)
 

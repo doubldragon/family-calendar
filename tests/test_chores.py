@@ -91,3 +91,40 @@ def test_describe_weekdays(weekdays, text):
 def test_parse_weekdays_ignores_junk():
     assert r.parse_weekdays("4,0,0,9,x,2") == [0, 2, 4]
     assert r.parse_weekdays(None) == []
+
+
+# --- Vacations: skipped days aren't turns -------------------------------------------
+
+def vacation(first, last):
+    return {first + timedelta(days=i) for i in range((last - first).days + 1)}
+
+
+def test_vacation_pauses_the_rotation():
+    people = ["A", "B", "C"]
+    every_day = list(range(7))
+    away = vacation(date(2026, 12, 10), date(2026, 12, 11))
+    turn = lambda d: r.assignee_on(WED_DEC_2, 0, every_day, people, d, away)   # noqa: E731
+    # B had the 9th, so C is up next, whenever that is
+    assert [turn(date(2026, 12, d)) for d in range(7, 14)] == ["C", "A", "B", None, None, "C", "A"]
+    assert r.assignee_on(WED_DEC_2, 0, every_day, people, date(2026, 12, 12)) == "B"   # no vacation
+
+
+def test_count_occurrences_with_skip_matches_brute_force():
+    rng = random.Random(7)
+    for _ in range(300):
+        start = date(2026, 1, 1) + timedelta(days=rng.randint(0, 400))
+        end = start + timedelta(days=rng.randint(-60, 60))
+        weekdays = sorted(rng.sample(range(7), rng.randint(1, 7)))
+        skip = {start + timedelta(days=rng.randint(-70, 70)) for _ in range(rng.randint(0, 20))}
+        lo, hi, sign = (start, end, 1) if start <= end else (end, start, -1)
+        expected = sign * sum(1 for i in range((hi - lo).days)
+                              if (d := lo + timedelta(days=i)).weekday() in weekdays and d not in skip)
+        assert r.count_occurrences(start, end, weekdays, skip) == expected
+
+
+def test_next_up_and_upcoming_jump_a_long_vacation():
+    away = vacation(date(2026, 12, 8), date(2027, 1, 20))          # six weeks
+    assert r.next_up(MON_DEC_7, 0, [MON], ["A", "B"], date(2026, 12, 8), away) == ("B", date(2027, 1, 25))
+    assert r.upcoming(MON_DEC_7, 0, [MON, THU], ["A", "B"], MON_DEC_7, 3, away) == [
+        (MON_DEC_7, "A"), (date(2027, 1, 21), "B"), (date(2027, 1, 25), "A")]
+    assert r.next_occurrence(MON_DEC_7, [MON], vacation(MON_DEC_7, date(2028, 1, 1))) is None

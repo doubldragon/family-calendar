@@ -220,3 +220,8 @@ code { background: var(--bg); padding: .05rem .3rem; border-radius: 4px; font-si
   .assignee-picker li { padding: .3rem .6rem; }
   .actions { flex-wrap: wrap; }
 }
+
+/* Vacations (Calendars page) */
+.vacation-form { margin-bottom: 1rem; }
+.date-pair { display: flex; gap: 1rem; flex-wrap: wrap; }
+.date-pair label { flex: 1 1 10rem; }

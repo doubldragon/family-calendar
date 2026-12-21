@@ -189,13 +189,19 @@ def list_chores():
 def _next_up_for(chore, order, today):
     """(member id, date) next up for a rotating chore given its assignee id order."""
     return rules.next_up(chore["start_date"], chore["rotation_offset"],
-                         chore["weekdays"], order, today)
+                         chore["weekdays"], order, today, vacation_days())
 
 
 def chore_next_up(chore, today):
     """(member dict, date) next up for a rotating chore."""
     return rules.next_up(chore["start_date"], chore["rotation_offset"],
-                         chore["weekdays"], chore["assignees"], today)
+                         chore["weekdays"], chore["assignees"], today, vacation_days())
+
+
+def chore_upcoming(chore, today, count):
+    """The next `count` (date, member dict) turns of a rotating chore, vacations skipped."""
+    return rules.upcoming(chore["start_date"], chore["rotation_offset"], chore["weekdays"],
+                          chore["assignees"], today, count, vacation_days())
 
 
 def _set_assignees(chore_id, member_ids):
@@ -268,7 +274,11 @@ def chores_for_day(day: date):
 
     Rotating chores list their one person; specific-date chores everyone assigned.
     Each member has a "done" flag: whether they've checked the chore off for that day.
+    Nothing on a vacation day.
     """
+    skip = vacation_days()
+    if day in skip:
+        return []
     done = {(r["chore_id"], r["member_id"]) for r in get_db().execute(
         "SELECT chore_id, member_id FROM chore_history WHERE date = ? AND completed_at IS NOT NULL",
         (day.isoformat(),))}
@@ -283,7 +293,7 @@ def chores_for_day(day: date):
             continue
         if chore["cyclical"]:
             person = rules.assignee_on(chore["start_date"], chore["rotation_offset"],
-                                       chore["weekdays"], chore["assignees"], day)
+                                       chore["weekdays"], chore["assignees"], day, skip)
             if person:
                 bars.append(bar(chore, [person]))
         elif chore["date"] == day and chore["assignees"]:
@@ -353,9 +363,10 @@ def upcoming_dated_chores(today: date, days: int):
     Same bars as chores_for_day plus "date", soonest first. Rotating chores are left out.
     """
     last = today + timedelta(days=days)
+    skip = vacation_days()
     due = [c for c in list_chores()
            if c["active"] and not c["cyclical"] and c["assignees"] and c["date"]
-           and today < c["date"] <= last]
+           and today < c["date"] <= last and c["date"] not in skip]
     due.sort(key=lambda c: c["date"])   # stable: keeps list_chores' order within a day
     return [{"id": c["id"], "chore": c["name"], "date": c["date"],
              "members": [m | {"done": False} for m in c["assignees"]]} for c in due]
@@ -363,17 +374,27 @@ def upcoming_dated_chores(today: date, days: int):
 
 # --- Colors in use -----------------------------------------------------------
 
-def color_owners(exclude_member=None, exclude_calendar=None):
-    """Every color that must stay distinct: [(label, '#rrggbb')].
+DEFAULT_SHARED_COLOR = "#6b7280"   # until one is chosen on the Members page
 
-    Members' colors and shared calendars' colors all count.
-    """
+
+def shared_color() -> str:
+    """The one color for everything shared: shared calendars' events, shared chores, vacations."""
+    return get_setting("shared_color") or DEFAULT_SHARED_COLOR
+
+
+def set_shared_color(color):
+    set_setting("shared_color", color)
+
+
+def color_owners(exclude_member=None, exclude_shared=False):
+    """Every color that must stay distinct: [(label, '#rrggbb')]. Members' colors, and the shared
+    color once one has been chosen (the default gray doesn't hold anyone back)."""
     db = get_db()
     owners = [(m["name"], m["color"]) for m in db.execute(
         "SELECT id, name, color FROM members ORDER BY sort_order") if m["id"] != exclude_member]
-    owners += [(f"{c['name']} (shared calendar)", c["color"]) for c in db.execute(
-        "SELECT id, name, color FROM calendars WHERE member_id IS NULL ORDER BY name")
-        if c["id"] != exclude_calendar]
+    chosen = get_setting("shared_color")
+    if chosen and not exclude_shared:
+        owners.append(("the shared color", chosen))
     return owners
 
 
@@ -381,7 +402,7 @@ def color_owners(exclude_member=None, exclude_calendar=None):
 
 _CALENDAR_SELECT = """
     SELECT c.*, m.name AS member_name,
-           COALESCE(m.color, c.color) AS display_color,
+           COALESCE(m.color, (SELECT value FROM settings WHERE key = 'shared_color'), '""" + DEFAULT_SHARED_COLOR + """') AS display_color,
            (SELECT COUNT(*) FROM events_cache e WHERE e.calendar_id = c.id) AS event_count
     FROM calendars c LEFT JOIN members m ON m.id = c.member_id
 """
@@ -393,35 +414,26 @@ def list_calendars():
     ).fetchall()
 
 
-def shared_color():
-    """Color of the shared calendar (first by name if there are several), or None."""
-    row = get_db().execute("SELECT color FROM calendars WHERE member_id IS NULL AND enabled = 1"
-                           " ORDER BY name COLLATE NOCASE LIMIT 1").fetchone()
-    return row["color"] if row else None
-
-
 def get_calendar(calendar_id):
     return get_db().execute(_CALENDAR_SELECT + " WHERE c.id = ?", (calendar_id,)).fetchone()
 
 
-def create_calendar(name, url, member_id, color):
-    """member_id=None makes a shared calendar, which needs its own color."""
+def create_calendar(name, url, member_id):
+    """member_id=None makes a shared calendar (shown in the shared color)."""
     db = get_db()
     with db:
-        cur = db.execute(
-            "INSERT INTO calendars (name, url, member_id, color) VALUES (?, ?, ?, ?)",
-            (name, url, member_id, None if member_id else color),
-        )
+        cur = db.execute("INSERT INTO calendars (name, url, member_id) VALUES (?, ?, ?)",
+                         (name, url, member_id))
     return cur.lastrowid
 
 
-def update_calendar(calendar_id, name, url, member_id, color, enabled):
+def update_calendar(calendar_id, name, url, member_id, enabled):
     db = get_db()
     with db:
         old_url = db.execute("SELECT url FROM calendars WHERE id = ?", (calendar_id,)).fetchone()["url"]
         db.execute(
-            "UPDATE calendars SET name = ?, url = ?, member_id = ?, color = ?, enabled = ? WHERE id = ?",
-            (name, url, member_id, None if member_id else color, int(enabled), calendar_id),
+            "UPDATE calendars SET name = ?, url = ?, member_id = ?, enabled = ? WHERE id = ?",
+            (name, url, member_id, int(enabled), calendar_id),
         )
         if old_url != url:  # different feed: old events no longer apply
             db.execute("DELETE FROM events_cache WHERE calendar_id = ?", (calendar_id,))
@@ -433,6 +445,95 @@ def delete_calendar(calendar_id):
     db = get_db()
     with db:
         db.execute("DELETE FROM calendars WHERE id = ?", (calendar_id,))
+
+
+# --- Vacations -----------------------------------------------------------------
+# Days from start_date to end_date (inclusive) pause chores; the screen is off from noon on
+# the first day to noon on the last (app/screen.py). Days before today can't change, since
+# rotations count past turns: changing them would change whose turn it is now.
+
+class VacationError(ValueError):
+    """A change the vacation rules don't allow. The message is shown to the user."""
+
+
+def _vacation_dict(row):
+    v = dict(row)
+    v["start_date"] = date.fromisoformat(row["start_date"])
+    v["end_date"] = date.fromisoformat(row["end_date"])
+    return v
+
+
+def list_vacations():
+    return [_vacation_dict(r) for r in get_db().execute(
+        "SELECT * FROM vacations ORDER BY start_date, end_date, id")]
+
+
+def get_vacation(vacation_id):
+    row = get_db().execute("SELECT * FROM vacations WHERE id = ?", (vacation_id,)).fetchone()
+    return _vacation_dict(row) if row else None
+
+
+def vacation_days() -> set:
+    days = set()
+    for v in list_vacations():
+        days.update(v["start_date"] + timedelta(days=i)
+                    for i in range((v["end_date"] - v["start_date"]).days + 1))
+    return days
+
+
+def vacation_started(vacation, today: date) -> bool:
+    """Days before today are fixed, so a vacation is "started" once its first day has passed."""
+    return vacation["start_date"] < today
+
+
+def _check_vacation_dates(start: date, end: date, today: date, existing=None):
+    if end < start:
+        raise VacationError("The last day can't be before the first day.")
+    if existing and vacation_started(existing, today):
+        if start != existing["start_date"]:
+            raise VacationError("This vacation has started, so its first day can't change.")
+        if end < today:
+            raise VacationError("The last day can't be before today. Use End today instead.")
+    elif start < today:
+        raise VacationError("A vacation can't start before today.")
+
+
+def create_vacation(name, start: date, end: date, today: date) -> int:
+    _check_vacation_dates(start, end, today)
+    db = get_db()
+    with db:
+        cur = db.execute("INSERT INTO vacations (name, start_date, end_date) VALUES (?, ?, ?)",
+                         (name, start.isoformat(), end.isoformat()))
+    return cur.lastrowid
+
+
+def update_vacation(vacation_id, name, start: date, end: date, today: date):
+    existing = get_vacation(vacation_id)
+    if existing["end_date"] < today:
+        raise VacationError("This vacation is over and can't be changed.")
+    _check_vacation_dates(start, end, today, existing)
+    db = get_db()
+    with db:
+        db.execute("UPDATE vacations SET name = ?, start_date = ?, end_date = ? WHERE id = ?",
+                   (name, start.isoformat(), end.isoformat(), vacation_id))
+
+
+def end_vacation_today(vacation_id, today: date):
+    v = get_vacation(vacation_id)
+    if not v["start_date"] <= today <= v["end_date"]:
+        raise VacationError("Only a vacation that's on today can be ended early.")
+    db = get_db()
+    with db:
+        db.execute("UPDATE vacations SET end_date = ? WHERE id = ?", (today.isoformat(), vacation_id))
+
+
+def delete_vacation(vacation_id, today: date):
+    if vacation_started(get_vacation(vacation_id), today):
+        raise VacationError("This vacation has started, so it can't be deleted. "
+                            "Use End today to finish it early.")
+    db = get_db()
+    with db:
+        db.execute("DELETE FROM vacations WHERE id = ?", (vacation_id,))
 
 
 # --- Display -------------------------------------------------------------------
@@ -447,12 +548,12 @@ def events_between(start_iso: str, end_iso: str):
         """
         SELECT e.start, e.end, e.all_day, e.summary,
                c.name AS calendar, c.url AS url, m.name AS member,
-               COALESCE(m.color, c.color) AS color
+               COALESCE(m.color, ?) AS color
         FROM events_cache e
         JOIN calendars c ON c.id = e.calendar_id
         LEFT JOIN members m ON m.id = c.member_id
         WHERE c.enabled = 1 AND e.start < ? AND COALESCE(e.end, e.start) > ?
         ORDER BY e.start, e.all_day DESC, e.summary
         """,
-        (end_iso, start_iso),
+        (shared_color(), end_iso, start_iso),
     ).fetchall()

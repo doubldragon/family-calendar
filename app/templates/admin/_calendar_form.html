@@ -1,4 +1,4 @@
-{# Shared add/edit calendar form. Needs: form, members, others, min_distance, editing (bool) #}
+{# Add/edit calendar form. Needs: form, members, shared_color, editing (bool) #}
 <form method="post" class="calendar-form">
   <label>Calendar name
     <input name="name" value="{{ form.name }}" maxlength="40" required placeholder="e.g. Alex school, Family">
@@ -30,16 +30,12 @@
       {% endfor %}
       <label class="owner"><input type="radio" name="owner" value="shared"
              {% if form.shared %}checked{% endif %} required>
-        <span class="swatch small shared-swatch" style="background: {{ form.color }}"></span> Shared</label>
+        <span class="swatch small" style="background: {{ shared_color }}"></span> Shared</label>
     </div>
   </fieldset>
 
-  <div class="shared-only">
-    <label>Shared calendar color
-      <input name="color" type="color" value="{{ form.color }}" class="color-input">
-    </label>
-    <p class="color-warning" hidden></p>
-  </div>
+  <p class="shared-only muted small-text">Shared calendars use the shared color, set on the
+    <a href="{{ url_for('admin.members') }}">Family members</a> page.</p>
 
   {% if editing %}
   <label class="check-line"><input type="hidden" name="enabled" value="0">
@@ -48,12 +44,9 @@
 
   <button class="primary">{{ "Save" if editing else "Add calendar" }}</button>
 </form>
-<script src="{{ url_for('static', filename='js/colors.js') }}"></script>
 <script>
   window.CALENDAR_FORM = {
     testUrl: {{ url_for('admin.test_calendar') | tojson }},
-    others: {{ others | tojson }},
-    minDistance: {{ min_distance | tojson }},
   };
 </script>
 <script src="{{ url_for('static', filename='js/calendar-form.js') }}"></script>

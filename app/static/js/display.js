@@ -443,7 +443,7 @@
   //     tried again when the album changes or the page reloads.
   const MAX_SKIPS = 10;
   let photoOrder = [], photoIdx = -1, photoTimer = null, photoKey = "", photoInterval = 0;
-  let photoShown = null, photoLoading = false;
+  let photoShown = null, photoLoading = false, photoWasOff = false;
 
   function shuffle(list) {
     for (let i = list.length - 1; i > 0; i--) {
@@ -527,8 +527,11 @@
     return null;
   }
 
+  // No photos are fetched while the screen is off (night, vacation): the slideshow waits.
+  const screenOff = () => data && data.screen_on === false;
+
   function nextPhoto() {
-    if (!photoOrder.length || photoLoading) return;
+    if (!photoOrder.length || photoLoading || screenOff()) return;
     tryPhoto(0);
   }
 
@@ -558,6 +561,8 @@
     }
     const seconds = cfg.photoSeconds || p.interval_seconds;
     const key = p.items.map((i) => i.id).join(",");
+    const waking = photoWasOff && !screenOff();
+    photoWasOff = screenOff();
     if (key === photoKey) {
       // Same photos: just refresh which ones the server has cached.
       const cached = new Map(p.items.map((i) => [i.id, i.cached]));
@@ -571,6 +576,7 @@
       photoKey = key;
       if (keep < 0) nextPhoto();
     }
+    if (waking) nextPhoto();                                 // screen back on: show a fresh photo
     if (seconds !== photoInterval || !photoTimer) {
       clearInterval(photoTimer);
       photoInterval = seconds;
