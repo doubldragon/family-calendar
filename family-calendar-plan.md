@@ -13,7 +13,8 @@ A Raspberry Pi wired to a monitor acts as a family wall display. The left part o
 | Non-cyclical chores | Shown on specific calendar date(s), with every assignee listed, and as "Upcoming" for the 3 days before |
 | Display | Chromium in kiosk mode at `http://localhost:5000/display`. No touchscreen, so the display is read-only |
 | Checking off chores | From a phone at `/chores`, reached by a QR code on the calendar. No PIN: anyone on the home network can check off any chore |
-| Screen schedule | Monitor off from 11:00 pm to 6:30 am (set in `settings.toml`) |
+| Screen schedule | Monitor off from 11:00 pm to 6:30 am (set in `settings.toml`), and during vacations |
+| Vacations | Entered on the admin Calendars page. Shown as events in the shared color. Screen off from noon on the first day to noon on the last; chores paused on every day in between, inclusive |
 | Layout split | 75/25, set in `settings.toml` (no UI for now) |
 | Weather | Open-Meteo (free, no API key), at the top of the chore column. Today only: temperature, conditions, high/low, chance of rain. The location is typed on the admin Weather page and stored in the DB |
 | Photos | Slideshow in the **bottom 20% of the side column**, from public **iCloud Shared Albums** (Public Website on) and **Google Photos shared-link albums**, added on the admin Photos page. Whole photo shown with transparent bars, never cropped. Changes every **10 min** by default (set on the Photos page). Videos skipped. No direct upload. **Fetched on demand**: only the 30 most recently shown photos are kept on the Pi; in an outage the display cycles through those |
@@ -48,7 +49,7 @@ family-calendar/
     weather.py         Open-Meteo fetch + cache
     photos.py          shared-album readers (iCloud, Google), download + resize, sync
     themes.py          season / holiday color themes, holiday dates, month overrides
-    screen.py          monitor on/off schedule (used by deploy/screen.sh)
+    screen.py          monitor on/off schedule, nightly and vacations (deploy/screen.sh, photo pause)
     __init__.py        Flask app factory, config, scheduler start
     db.py              SQLite connection + schema creation
     models.py          data access helpers
@@ -83,8 +84,10 @@ family-calendar/
 ```
 
 ## Data model (SQLite)
+- **vacations**: id, name, start_date, end_date (ISO dates, both days included; migration 9)
 - **members**: id, name, color (hex), sort_order, birthday (ISO date or NULL; migration 6)
-- **calendars**: id, name, url, member_id (FK, NULL = shared calendar), color (shared calendars only), enabled, last_fetched (last success), last_error
+- **calendars**: id, name, url, member_id (FK, NULL = shared calendar), enabled, last_fetched (last success), last_error. Shared calendars have no color of their own (migration 10)
+- **`shared_color` setting**: the one color for shared calendars, shared chores and vacations (Members page). Migration 10 seeded it from the first shared calendar's color; gray (`models.DEFAULT_SHARED_COLOR`) until chosen
 - **events_cache**: calendar_id, uid, start, end, all_day, summary (rebuilt on each fetch)
 - **chores**: id, name, cyclical (bool), weekdays (cyclical only: CSV of 0–6, Mon = 0), start_date + rotation_offset (cyclical: rotation anchor), date (non-cyclical only: one date per chore), active
 - **chore_assignees**: chore_id, member_id, position (rotation order)
@@ -108,11 +111,16 @@ family-calendar/
 
 ### 2. Calendars (`/admin/calendars`)
 - Add an ICS URL with a name, and pick a member **or "Shared"**. Accept `webcal://` (iCloud) and rewrite it to `https://`.
-- **Shared calendars** (e.g. a family calendar) get their own color from a color picker. The same distinctness rule covers member colors and shared-calendar colors in both directions.
+- **Shared calendars** (e.g. a family calendar) use the **shared color** (changed 2026-12-21; they used to pick their own). It's set in a "Shared color" card on the Members page (`POST /admin/members/shared`), and the distinctness rule covers it and the member colors in both directions, once a shared color has been chosen (the default gray doesn't block anyone).
 - A "Test" button fetches and parses the feed before saving and shows the next 5 events. Help text explains where to find the link in Google ("Secret address in iCal format") and iCloud (Public Calendar). Error messages include tips for each provider.
 - The feed is loaded straight after saving. Each calendar shows when it last updated, its event count and any error. There are Refresh / Refresh all buttons and a "Show on the display" toggle. Lists hide the secret part of the link.
 - Events are converted to the Pi's local time zone. Repeating events are expanded, including skipped and moved instances. Cancelled events are dropped. The cache covers last month through the end of the month after next. If a fetch fails, the previous events are kept.
-- Events are drawn in the owning member's color, or the shared calendar's color.
+- Events are drawn in the owning member's color, or the shared color.
+- **Vacations (added 2026-12-20):** a card at the bottom of the page: name, first and last day; list with Edit and Delete (not started) or End today (in progress); past ones collapsed.
+  - Shown in `/api/display` as all-day events, `who` "Vacation", in the shared color.
+  - **Screen:** off from noon on the first day to noon on the last (`screen.on_vacation`), on top of the nightly schedule (`screen.screen_on_at`). `python -m app.screen` reads the vacations from the database read-only, and falls back to the nightly schedule if it can't.
+  - **Chores:** every day from first to last is skipped: `chores.py` functions take a `skip` set, so rotating chores don't count those days as turns, and `chores_for_day` returns nothing. Specific-date chores on those days are hidden (also from Upcoming), and the history records nothing.
+  - **The past is fixed** (rotations count past turns): no start before today; once started (first day before today), the first day can't change, the last day can't be before today, and it can't be deleted. End today sets the last day to today. Enforced in `models`, not only the form.
 
 ### 3. Chores (`/admin/chores`)
 - Create or edit a task: name, one or more assignees (checkboxes, reordered with ▲/▼ buttons; top to bottom is the turn order), and a **Rotating / Specific date** choice. The type can't change after creation.
@@ -145,7 +153,7 @@ family-calendar/
   - **Admin page:** today's theme, the Auto/Off and one-day-holiday options, and a card for each of the next 12 months. Each card has a mini calendar in its colors, the theme name (marked "changed" if overridden), the holiday date and that month's one-day holidays. **Change** picks another theme and/or adjusts the three colors, with a live preview on the card. **Reset** returns to automatic. **Preview** opens the display in that month's colors (`/display?theme_preview=YYYY-MM`).
   - Overrides are stored per month (`YYYY-MM`) in the settings table, so moving holidays like Easter work year to year. Holidays are US; seasons are northern hemisphere.
 - **Weather location (`/admin/weather`):** search by city or ZIP (Open-Meteo's geocoding, so only the search text is sent) and pick from the matches, or enter coordinates by hand. It's stored in the DB settings table. With no location set, the widget is hidden. There are Refresh and Remove buttons, and the admin home shows the current temperature.
-- **Right, below: "Today's Chores".** Each chore line is a **solid bar in the member's color** showing the task name and the member's name. A non-cyclical chore with several people is one bar in the shared calendar's color (first enabled one by name; gray if there is none), with a circle per person (their color and initial) in place of the name (changed 2026-12-16). Text is black or white, whichever contrasts better with the bar color. The same rule applies to calendar events and the admin pills. `colors.text_color_for` uses **APCA** contrast (changed 2026-12-07): the WCAG 2 ratio picked black on saturated mid-tones such as rgb(235,25,75), where white is much easier to read.
+- **Right, below: "Today's Chores".** Each chore line is a **solid bar in the member's color** showing the task name and the member's name. A non-cyclical chore with several people is one bar in the shared color (Members page; gray until chosen), with a circle per person (their color and initial) in place of the name (changed 2026-12-16). Text is black or white, whichever contrasts better with the bar color. The same rule applies to calendar events and the admin pills. `colors.text_color_for` uses **APCA** contrast (changed 2026-12-07): the WCAG 2 ratio picked black on saturated mid-tones such as rgb(235,25,75), where white is much easier to read.
 - `display.js` polls `/api/display` every 60 s. At midnight it fetches straight away, so the chore rotation moves on and the month changes.
 - **Reload after a restart:** the API returns a version ID that changes on every restart, so the kiosk reloads itself after an update.
 - **Offline:** if the server can't be reached, the last data stays on screen with a small "Can't reach the server" notice.
@@ -190,7 +198,8 @@ family-calendar/
 - **`family-calendar.service`:** gunicorn on `0.0.0.0:5000` with **one worker, 8 threads** (the background jobs must run once), `Restart=always`.
 - **Kiosk (`kiosk.sh`):** started from `~/.config/autostart/family-calendar-kiosk.desktop`, which works on both the Wayland (labwc) and X11 desktops. It waits for `/healthz` and clears Chromium's "restore pages" flags after power cuts. It then runs Chromium `--kiosk` with its own profile, restarting it if it exits. Before each start it runs `screen.sh hold` (wake the screen, pause the schedule) and 30 s later `screen.sh release`: Chromium started while the monitor is asleep opens in a normal window, not full screen (seen on the real Pi after a night-time reboot, 2026-12-01).
 - **Screen off 11:00 pm to 6:30 am:** a systemd **user timer runs `screen.sh auto` every minute**.
-  - It asks `python -m app.screen` whether the screen should be on, using `screen_off` / `screen_on` from `settings.toml`, so changes apply within a minute.
+  - It asks `python -m app.screen` whether the screen should be on, using `screen_off` / `screen_on` from `settings.toml` and the vacations in the database, so changes apply within a minute.
+  - **Photos pause while the screen is off** (added 2026-12-20): `/api/display` sends `screen_on` (same rule, at the app's time), and `display.js` doesn't advance the slideshow while it's false, so nothing is downloaded; it shows a new photo as soon as the screen is due on again. The hourly album check (`scheduler.refresh_photos`) is skipped too. A screen turned on by hand at night (`screen.sh on`) doesn't restart the slideshow, because the app only knows the schedule.
   - It acts only when the schedule's answer changes. The monitor is put to sleep with `wlopm` (DPMS), falling back to `wlr-randr --off` on Wayland or `xset dpms` on X11. The kiosk keeps running.
   - `screen.sh on|off` overrides by hand until the next scheduled change.
   - Booting during the night: the screen stays on until Chromium is up (about 30 s after the app answers), then goes dark within a minute.

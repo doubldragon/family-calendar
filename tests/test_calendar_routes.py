@@ -40,10 +40,8 @@ def db(app):
     conn.close()
 
 
-def add(client, name, url, owner, color=None):
+def add(client, name, url, owner):
     data = {"name": name, "url": url, "owner": owner}
-    if color:
-        data["color"] = color
     return client.post("/admin/calendars", data=data, follow_redirects=True)
 
 
@@ -57,7 +55,7 @@ def test_add_member_calendar_fetches_immediately(authed_client, db, family, feed
     assert b"Added Alex school (" in resp.data
     row = db.execute("SELECT * FROM calendars").fetchone()
     assert row["url"].startswith("https://")   # webcal rewritten
-    assert row["member_id"] == family["Alex"] and row["color"] is None
+    assert row["member_id"] == family["Alex"]
     assert db.execute("SELECT COUNT(*) FROM events_cache").fetchone()[0] > 0
     # List page hides the secret part of the link
     page = authed_client.get("/admin/calendars").data
@@ -71,28 +69,27 @@ def test_add_with_failing_feed_still_saves_and_shows_error(authed_client, db, fa
     assert b"not updating" in authed_client.get("/admin/").data
 
 
-def test_shared_calendar_needs_distinct_color(authed_client, db, family, feeds):
+def test_shared_calendars_use_the_shared_color(authed_client, db, family, feeds):
     feeds["https://example.com/family.ics"] = SAMPLE
-    # Too close to Alex's red
-    resp = add(authed_client, "Family", "https://example.com/family.ics", "shared", "#f01a4a")
+    authed_client.post("/admin/members/shared", data={"color": "#000075"})
+    resp = add(authed_client, "Family", "https://example.com/family.ics", "shared")
+    assert b"Added Family" in resp.data and b"shared color, set on the" in resp.data
+    assert db.execute("SELECT member_id FROM calendars").fetchone()[0] is None
+    assert b"background: #000075" in authed_client.get("/admin/calendars").data
+
+
+def test_shared_color_is_checked_against_members(authed_client, db, family):
+    resp = authed_client.post("/admin/members/shared", data={"color": "#f01a4a"}, follow_redirects=True)
     assert b"too close to Alex" in resp.data
-    assert db.execute("SELECT COUNT(*) FROM calendars").fetchone()[0] == 0
-
-    resp = add(authed_client, "Family", "https://example.com/family.ics", "shared", "#000075")
-    assert b"Added Family" in resp.data
-    row = db.execute("SELECT member_id, color FROM calendars").fetchone()
-    assert tuple(row) == (None, "#000075")
-
-    # A second shared calendar can't reuse that color either
-    resp = add(authed_client, "Holidays", "https://example.com/family.ics", "shared", "#00007a")
-    assert b"Family (shared calendar)" in resp.data
-
-
-def test_member_color_checked_against_shared_calendars(authed_client, db, family, feeds):
-    add(authed_client, "Family", "https://example.com/family.ics", "shared", "#000075")
+    assert db.execute("SELECT COUNT(*) FROM settings WHERE key = 'shared_color'").fetchone()[0] == 0
+    resp = authed_client.post("/admin/members/shared", data={"color": "#000075"}, follow_redirects=True)
+    assert b"Saved the shared color" in resp.data and b'value="#000075"' in resp.data
+    # ... and the other way round, once it's been chosen
     resp = authed_client.post("/admin/members", data={"name": "Casey", "color": "#00007a"},
                               follow_redirects=True)
-    assert b"too close to Family (shared calendar)" in resp.data
+    assert b"too close to the shared color" in resp.data
+    assert authed_client.post("/admin/members/shared", data={"color": "nope"},
+                              follow_redirects=True).data.count(b"Pick a color") == 1
 
 
 def test_validation(authed_client, family, feeds):
@@ -107,28 +104,18 @@ def test_edit_switch_owner_and_disable(authed_client, db, family, feeds):
     add(authed_client, "Cal", "https://example.com/a.ics", family["Alex"])
     cid = db.execute("SELECT id FROM calendars").fetchone()[0]
 
-    # Make it shared with its own color, and hide it from the display
+    # Make it shared, and hide it from the display
     authed_client.post(f"/admin/calendars/{cid}/edit", data={
-        "name": "Cal", "url": "https://example.com/a.ics", "owner": "shared",
-        "color": "#469990", "enabled": "0"})
-    row = db.execute("SELECT member_id, color, enabled FROM calendars").fetchone()
-    assert tuple(row) == (None, "#469990", 0)
+        "name": "Cal", "url": "https://example.com/a.ics", "owner": "shared", "enabled": "0"})
+    row = db.execute("SELECT member_id, enabled FROM calendars").fetchone()
+    assert tuple(row) == (None, 0)
 
     # Back to Blair, enabled (hidden "0" + checkbox "1")
     authed_client.post(f"/admin/calendars/{cid}/edit", data={
         "name": "Cal", "url": "https://example.com/a.ics", "owner": str(family["Blair"]),
         "enabled": ["0", "1"]})
-    row = db.execute("SELECT member_id, color, enabled FROM calendars").fetchone()
-    assert tuple(row) == (family["Blair"], None, 1)
-
-
-def test_edit_keeps_own_shared_color(authed_client, db, family, feeds):
-    add(authed_client, "Family", "https://example.com/family.ics", "shared", "#000075")
-    cid = db.execute("SELECT id FROM calendars").fetchone()[0]
-    resp = authed_client.post(f"/admin/calendars/{cid}/edit", data={
-        "name": "Family!", "url": "https://example.com/family.ics", "owner": "shared",
-        "color": "#000075", "enabled": ["0", "1"]}, follow_redirects=True)
-    assert b"Saved Family!" in resp.data
+    row = db.execute("SELECT member_id, enabled FROM calendars").fetchone()
+    assert tuple(row) == (family["Blair"], 1)
 
 
 def test_changing_url_replaces_events(authed_client, db, family, feeds):
@@ -166,7 +153,7 @@ def test_test_button_endpoint(authed_client, feeds):
 
 def test_deleting_member_keeps_shared_calendars(authed_client, db, family, feeds):
     add(authed_client, "Alex school", "https://example.com/a.ics", family["Alex"])
-    add(authed_client, "Family", "https://example.com/family.ics", "shared", "#000075")
+    add(authed_client, "Family", "https://example.com/family.ics", "shared")
     page = authed_client.get(f"/admin/members/{family['Alex']}/delete").data
     assert b"Alex school" in page and b"Family" not in page.split(b"This will also")[1].split(b"</ul>")[0]
     authed_client.post(f"/admin/members/{family['Alex']}/delete")

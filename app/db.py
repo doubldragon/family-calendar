@@ -201,6 +201,35 @@ MIGRATIONS = [
     DROP TABLE chores;
     ALTER TABLE chores_new RENAME TO chores;
     """,
+    # 9: vacations: screen off, chores paused (admin Calendars page)
+    """
+    CREATE TABLE vacations (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        name        TEXT NOT NULL,
+        start_date  TEXT NOT NULL,              -- first day (ISO date)
+        end_date    TEXT NOT NULL               -- last day, inclusive
+    );
+    """,
+    # 10: one shared color (Members page) for shared calendars, shared chores and vacations.
+    #     It starts as the first shared calendar's color; calendars lose their own color.
+    """
+    INSERT INTO settings (key, value)
+        SELECT 'shared_color', color FROM calendars WHERE member_id IS NULL AND color IS NOT NULL
+        ORDER BY enabled DESC, name COLLATE NOCASE LIMIT 1;
+    CREATE TABLE calendars_new (
+        id            INTEGER PRIMARY KEY,
+        name          TEXT NOT NULL,
+        url           TEXT NOT NULL,
+        member_id     INTEGER REFERENCES members(id) ON DELETE CASCADE,  -- NULL = shared
+        enabled       INTEGER NOT NULL DEFAULT 1,
+        last_fetched  TEXT,                     -- ISO timestamp of last successful fetch
+        last_error    TEXT
+    );
+    INSERT INTO calendars_new (id, name, url, member_id, enabled, last_fetched, last_error)
+        SELECT id, name, url, member_id, enabled, last_fetched, last_error FROM calendars;
+    DROP TABLE calendars;
+    ALTER TABLE calendars_new RENAME TO calendars;
+    """,
 ]
 
 

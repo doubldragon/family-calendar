@@ -1,21 +1,15 @@
-// Calendar form: show the color picker for shared calendars, live color check, Test button.
+// Calendar form: shared-calendar note, Test button.
 (function () {
   const form = document.querySelector(".calendar-form");
   if (!form) return;
   const cfg = window.CALENDAR_FORM;
   const sharedOnly = form.querySelector(".shared-only");
-  const colorInput = form.querySelector(".color-input");
-  const sharedSwatch = form.querySelector(".shared-swatch");
 
   function showShared() {
     const owner = form.querySelector('input[name="owner"]:checked');
-    const shared = owner && owner.value === "shared";
-    sharedOnly.hidden = !shared;
-    colorInput.disabled = !shared;
+    sharedOnly.hidden = !(owner && owner.value === "shared");
   }
   form.querySelectorAll('input[name="owner"]').forEach((r) => r.addEventListener("change", showShared));
-  colorInput.addEventListener("input", () => (sharedSwatch.style.background = colorInput.value));
-  FamColors.attachColorCheck(colorInput, form.querySelector(".color-warning"), cfg.others, cfg.minDistance);
   showShared();
 
   // --- Test button ---

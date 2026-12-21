@@ -203,7 +203,7 @@ def test_refresh_stores_events_and_keeps_them_on_failure(conn, fake_get):
 
 
 def test_refresh_all_skips_disabled(conn, fake_get):
-    conn.execute("INSERT INTO calendars (id, name, url, color, enabled) VALUES (2, 'Off', 'https://x/b', '#000075', 0)")
+    conn.execute("INSERT INTO calendars (id, name, url, enabled) VALUES (2, 'Off', 'https://x/b', 0)")
     conn.commit()
     fake_get(FakeResponse(200, SAMPLE))
     assert ics.refresh_all(conn, TODAY, CHICAGO) == {1: None}

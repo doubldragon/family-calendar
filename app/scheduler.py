@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
-from . import clock, ics, photos, weather
+from . import clock, ics, photos, screen, weather
 from .db import connect
 
 log = logging.getLogger(__name__)
@@ -37,9 +37,20 @@ def refresh_weather(db_path, units):
         conn.close()
 
 
-def refresh_photos(db_path, root):
+def screen_is_on(conn, settings) -> bool:
+    """What the screen schedule says right now (nightly hours and vacations)."""
+    try:
+        return screen.screen_on_at(datetime.now(), settings["screen_off"], settings["screen_on"],
+                                   screen.read_vacations(conn))
+    except (ValueError, TypeError):
+        return True
+
+
+def refresh_photos(db_path, root, settings):
     conn = connect(db_path)
     try:
+        if not screen_is_on(conn, settings):
+            return   # nothing to show it on; the album is checked again within the hour
         photos.sync_all(conn, root)
     except Exception:  # noqa: BLE001
         log.exception("Photo refresh failed")
@@ -75,7 +86,7 @@ def start(app):
     )
     _scheduler.add_job(
         refresh_photos, "interval", minutes=photos.REFRESH_MINUTES,
-        args=[app.config["DATABASE"], photos.photo_root(app.config["DATA_DIR"])],
+        args=[app.config["DATABASE"], photos.photo_root(app.config["DATA_DIR"]), app.config["SETTINGS"]],
         id="refresh_photos", next_run_time=datetime.now() + timedelta(seconds=20),
         max_instances=1, coalesce=True,
     )
