@@ -357,6 +357,54 @@ def record_chore_history(today: date) -> int:
     return added
 
 
+def chore_stats(today: date, months: int = 6):
+    """Each member's streak and monthly success, from the chore history.
+
+    {"months": [first of month, newest first],
+     "members": [{"member": row, "streak": days, "months": [{"done", "assigned", "percent"}]}]}
+
+    Only complete days count: from chore_history_start to yesterday. The percentage is rounded
+    down, so 100 means nothing was missed; it's None for a month without chores. The streak is
+    the days in a row with every chore done. Days without chores are passed over. Today counts
+    once everything is done, and doesn't end the streak before that.
+    """
+    start = date.fromisoformat(get_setting("chore_history_start"))
+    month, shown = today.replace(day=1), []
+    while len(shown) < months and (not shown or month >= start.replace(day=1)):
+        shown.append(month)
+        month = (month - timedelta(days=1)).replace(day=1)
+
+    db = get_db()
+    window = (start.isoformat(), today.isoformat())
+    counts = {(r["member_id"], r["month"]): (r["done"], r["assigned"]) for r in db.execute(
+        "SELECT member_id, substr(date, 1, 7) AS month, COUNT(completed_at) AS done, COUNT(*) AS assigned"
+        " FROM chore_history WHERE date >= ? AND date < ? GROUP BY member_id, month", window)}
+    perfect_days = {}   # member id: [every chore done that day?], newest day first
+    for r in db.execute(
+            "SELECT member_id, COUNT(completed_at) = COUNT(*) AS perfect FROM chore_history"
+            " WHERE date >= ? AND date < ? GROUP BY member_id, date ORDER BY date DESC", window):
+        perfect_days.setdefault(r["member_id"], []).append(bool(r["perfect"]))
+    todays = {}
+    for bar in chores_for_day(today):
+        for m in bar["members"]:
+            todays.setdefault(m["id"], []).append(m["done"])
+
+    def month_stats(member_id, first):
+        done, assigned = counts.get((member_id, f"{first:%Y-%m}"), (0, 0))
+        return {"done": done, "assigned": assigned,
+                "percent": done * 100 // assigned if assigned else None}
+
+    def streak(member_id):
+        days = perfect_days.get(member_id, [])
+        past = days.index(False) if False in days else len(days)
+        return past + (member_id in todays and all(todays[member_id]))
+
+    return {"months": shown,
+            "members": [{"member": m, "streak": streak(m["id"]),
+                         "months": [month_stats(m["id"], first) for first in shown]}
+                        for m in list_members()]}
+
+
 def upcoming_dated_chores(today: date, days: int):
     """Specific-date chores due in the `days` days after `today` (today itself excluded).
 

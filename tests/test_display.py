@@ -184,6 +184,18 @@ def test_seed_script(tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM members").fetchone()[0] == 4
     assert conn.execute("SELECT COUNT(*) FROM events_cache").fetchone()[0] > 10
 
+    # --history fills in past days without touching the rest, and is safe to repeat.
+    count = lambda where="1": conn.execute(f"SELECT COUNT(*) FROM chore_history WHERE {where}").fetchone()[0]
+    assert count() == 0
+    assert run("--history", "28").returncode == 0
+    total = count()
+    assert total == 28 * 2 + 4 * (2 + 1 + 2)           # 2 daily chores; trash 2x, vacuum 1x, laundry 2x a week
+    assert 0 < count("completed_at IS NULL") < total
+    assert count("date >= date('now', 'localtime')") == 0
+    assert run("--history", "28").returncode == 0
+    assert count() == total
+    assert conn.execute("SELECT COUNT(*) FROM members").fetchone()[0] == 4
+
 
 # --- Layout (display.js, run under Node) ----------------------------------------
 

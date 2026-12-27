@@ -115,6 +115,15 @@ button.link.danger { color: var(--error); }
 details.past { margin-top: 1rem; }
 details.past summary { cursor: pointer; color: var(--muted); font-weight: 600; }
 
+/* --- Chore stats --- */
+.streak { font-weight: 700; }
+.table-scroll { overflow-x: auto; }
+.stats { width: 100%; border-collapse: collapse; }
+.stats th, .stats td { padding: .6rem .75rem; text-align: right; white-space: nowrap; border-top: 1px solid var(--border); }
+.stats thead th { border-top: 0; color: var(--muted); font-size: .9rem; }
+.stats th:first-child { padding-left: 0; text-align: left; }
+.stats td small { display: block; }
+
 /* --- Calendars --- */
 .input-row { display: flex; gap: .5rem; margin-top: .25rem; }
 .input-row input { margin-top: 0; flex: 1; min-width: 0; }

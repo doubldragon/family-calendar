@@ -13,6 +13,7 @@
     <button class="menu-toggle" aria-expanded="false" aria-controls="admin-nav" aria-label="Menu">☰</button>
     <nav id="admin-nav">
       {% for endpoint, label in [("admin.index", "Home"), ("admin.members", "Members"), ("admin.chores", "Chores"),
+                                 ("admin.stats", "Stats"),
                                  ("admin.calendars", "Calendars"), ("admin.weather_page", "Weather"),
                                  ("admin.photos_page", "Photos"), ("admin.theme_page", "Theme")] %}
       <a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint %} class="current" aria-current="page"{% endif %}>{{ label }}</a>

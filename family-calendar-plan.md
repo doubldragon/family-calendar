@@ -174,6 +174,7 @@ family-calendar/
 - Each day is recorded once (`chore_history_through` in settings), so later edits don't change the past. A rotating chore created or edited after the day being recorded is left out: the rotation restarts on edit, so who was due is no longer known.
 - Skipped nights are caught up on the next run. Days before yesterday without any checks are left out (the Pi was probably off).
 - `chore_history_start` in settings is the first day with complete data. Earlier rows are completed chores only.
+- **Stats page** (`/admin/stats`, added 2026-12-27): `models.chore_stats` gives each current member's streak and monthly success. Only days from `chore_history_start` to yesterday count, except that today adds to a streak once all its chores are done. Percentages are chores done out of assigned, rounded down. Days without chores neither add to a streak nor end it. Opening the page runs `record_chore_history` first, so yesterday's missed chores count before 3:00 am and on a dev machine.
 
 ### 5. Auth
 - On first run, `/admin` asks for a PIN to be set. It is stored as a hash (werkzeug).
@@ -319,7 +320,7 @@ Goal: a public GitHub repo that another family can fork and set up from the docs
 - On the Pi: reboot and confirm it boots into the kiosk display with no manual steps and that the admin page is reachable from another computer.
 
 ## Open questions / future ideas
-- **Chore stats page** (admin only, behind the PIN): completion percentages from `chore_history`, counting only days from `chore_history_start`. Include a way to correct past days, since phones can only change today.
+- **Correcting past chores** on the admin Stats page, since phones can only change today.
 - Admin UI for `settings.toml` (layout split, screen hours, weather units), if needed later.
 - More weather (hourly or a multi-day forecast), maybe later.
 - Copy backups off the Pi automatically?

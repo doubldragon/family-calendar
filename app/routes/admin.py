@@ -269,6 +269,14 @@ def _chore_form_context(values, editing=None):
     }
 
 
+@bp.route("/stats")
+@require_pin
+def stats():
+    # Yesterday's missed chores are otherwise saved at 3 am, and never on a dev machine.
+    models.record_chore_history(today())
+    return render_template("admin/stats.html", **models.chore_stats(today()))
+
+
 @bp.route("/chores", methods=["GET", "POST"])
 @require_pin
 def chores():
