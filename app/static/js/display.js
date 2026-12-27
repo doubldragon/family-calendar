@@ -145,7 +145,13 @@
     return names.length < 3 ? names.join(" & ") : `${names.slice(0, -1).join(", ")} & ${names.at(-1)}`;
   }
 
-  const api = { toDays, fromDays, minutesOf, fmtTime, classify, layoutWeek, qrDay, joinNames };
+  // Chore stats: how far along its track a streak is (0 to 1), and how long the stats stay
+  // up between photos (one photo's turn, but 2 to 5 minutes).
+  const FULL_STREAK = 30;
+  function streakAt(days) { return Math.min(days, FULL_STREAK) / FULL_STREAK; }
+  function statsHoldSeconds(photoSeconds) { return Math.min(300, Math.max(120, photoSeconds)); }
+
+  const api = { toDays, fromDays, minutesOf, fmtTime, classify, layoutWeek, qrDay, joinNames, streakAt, statsHoldSeconds };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
     return;
@@ -484,6 +490,7 @@
   // Each photo goes into a new <img>, which fades in over the old one; the old one is
   // then removed.
   function showImg(img, item) {
+    if (!photoOrder.length) return;  // the albums were removed while it loaded
     const box = $("photo");
     const old = Array.from(box.querySelectorAll("img"));
     box.append(img);
@@ -496,6 +503,7 @@
     }
     photoShown = item.id;
     item.cached = true;
+    if (!statsTimer) setStats(false);                        // the stats' turn is over
   }
 
   // Show `item`; on failure call onFail("offline" | "bad").
@@ -555,9 +563,15 @@
     const box = $("photo");
     const p = data.photos;
     if (!p || !p.items.length) {
-      box.hidden = true;
       clearInterval(photoTimer); photoTimer = null; photoKey = ""; photoOrder = []; photoShown = null;
+      clearTimeout(statsTimer); statsTimer = null;
+      for (const img of box.querySelectorAll("img")) { img.remove(); URL.revokeObjectURL(img.src); }
+      setStats(Boolean(data.chore_stats));                   // no photos: the stats have the space
       return;
+    }
+    if (!data.chore_stats) {
+      clearTimeout(statsTimer); statsTimer = null;
+      setStats(false);
     }
     const seconds = cfg.photoSeconds || p.interval_seconds;
     const key = p.items.map((i) => i.id).join(",");
@@ -577,10 +591,91 @@
       if (keep < 0) nextPhoto();
     }
     if (waking) nextPhoto();                                 // screen back on: show a fresh photo
-    if (seconds !== photoInterval || !photoTimer) {
-      clearInterval(photoTimer);
-      photoInterval = seconds;
-      photoTimer = setInterval(nextPhoto, seconds * 1000);
+    const changed = seconds !== photoInterval;
+    photoInterval = seconds;
+    if (!statsTimer && (changed || !photoTimer)) startPhotoTimer();
+  }
+
+  function startPhotoTimer() {
+    clearInterval(photoTimer);
+    photoTimer = setInterval(photoTurn, photoInterval * 1000);
+  }
+
+  // ----- Chore stats -----
+  // They share the photo area. Without photos they're always up. With photos they take over at
+  // the first photo change at least STATS_EVERY after they last came up (or the page loaded),
+  // then the next photo follows. Timed with performance.now(): the Pi's clock can jump at boot.
+  const STATS_EVERY = cfg.statsSeconds || 30 * 60;
+  let statsTimer = null;              // set while the stats have their turn between photos
+  let statsLast = performance.now();
+
+  function photoTurn() {
+    if (screenOff()) return;
+    const waited = (performance.now() - statsLast) / 1000 + 1;   // +1: timers aren't exact
+    if (data.chore_stats && waited >= STATS_EVERY) startStats();
+    else nextPhoto();
+  }
+
+  function startStats() {
+    statsLast = performance.now();
+    clearInterval(photoTimer); photoTimer = null;
+    const seconds = cfg.statsSeconds ? photoInterval : statsHoldSeconds(photoInterval);
+    statsTimer = setTimeout(endStats, seconds * 1000);
+    setStats(true);
+    renderStats();
+  }
+
+  function endStats() {
+    statsTimer = null;
+    startPhotoTimer();
+    nextPhoto();                      // showImg() hides the stats once the photo is ready
+    // If it's slow or can't be fetched, go back to the last photo. If there's never been one,
+    // the stats stay up.
+    setTimeout(() => { if (!statsTimer && photoShown != null) setStats(false); }, 10000);
+  }
+
+  function setStats(on) {
+    const box = $("photo");
+    box.classList.toggle("stats-on", on);
+    box.hidden = !on && photoShown == null;
+  }
+
+  function statDot(s) {
+    const dot = el("span", "stat-dot", [...s.name][0].toUpperCase());
+    dot.style.background = s.color;
+    dot.style.color = s.text;
+    return dot;
+  }
+
+  function renderStats() {
+    const box = $("stats");
+    box.innerHTML = "";
+    if (!data.chore_stats) return;
+    const body = el("div", "stats-body");
+    // The number column fits the longest streak, so every bar starts at the same place.
+    body.style.setProperty("--digits", Math.max(...data.chore_stats.map((s) => String(s.streak).length)));
+    body.append(el("h3", "", "Streaks"));
+    for (const s of data.chore_stats) {
+      const row = el("div", "streak-row"), track = el("div", "streak-track"), bar = el("div", "streak-bar");
+      bar.style.setProperty("--at", streakAt(s.streak));
+      bar.style.background = s.color;
+      bar.append(statDot(s));
+      track.append(bar);
+      row.append(el("span", "streak-days", s.streak), track);
+      body.append(row);
+    }
+    const recent = el("div", "recent-row");
+    for (const s of data.chore_stats) {
+      const one = el("span", "recent-one");
+      one.append(statDot(s), el("span", "", s.percent == null ? "–" : `${s.percent}%`));
+      recent.append(one);
+    }
+    body.append(el("h3", "recent", "Last 2 weeks"), recent);
+    box.append(body);
+    // Shrink to fit a big family.
+    const room = box.clientHeight - parseFloat(getComputedStyle(box).paddingBottom);
+    for (let scale = 0.95; room > 0 && body.offsetHeight > room && scale > 0.4; scale -= 0.05) {
+      body.style.setProperty("--stats-scale", scale.toFixed(2));
     }
   }
 
@@ -602,6 +697,7 @@
     renderCalendar();
     renderPhotos();
     renderChores();
+    renderStats();   // last: the chores decide how much room is left
   }
 
   // ----- Data -----
@@ -645,6 +741,7 @@
       if (JSON.stringify(d.chores) === JSON.stringify(data.chores)) return;
       data.chores = d.chores;
       renderChores();
+      if (data.chore_stats) load();   // a streak may have changed
     } catch (err) { /* load() reports connection problems */ }
   }
 

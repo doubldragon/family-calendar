@@ -79,16 +79,20 @@ def root():
 def display():
     refresh = DEFAULT_REFRESH_SECONDS
     photo_seconds = None   # dev only: ?photo_seconds=5 to watch the slideshow change
+    stats_seconds = None   # dev only: ?stats_seconds=20 to show the chore stats that often
     if current_app.config["DEV"]:
         if request.args.get("refresh", "").isdigit():
             refresh = max(1, int(request.args["refresh"]))
         if request.args.get("photo_seconds", "").isdigit():
             photo_seconds = max(1, int(request.args["photo_seconds"]))
+        if request.args.get("stats_seconds", "").isdigit():
+            stats_seconds = max(1, int(request.args["stats_seconds"]))
     return render_template(
         "display.html",
         calendar_width_pct=current_app.config["SETTINGS"]["calendar_width_pct"],
         refresh_seconds=refresh,
         photo_seconds=photo_seconds,
+        stats_seconds=stats_seconds,
         theme_preview=request.args.get("theme_preview", ""),
         dev=current_app.config["DEV"],
     )
@@ -132,6 +136,7 @@ def api_display():
         birthdays_today=[m["name"] for m, day in birthdays if day == today],
         weather=weather.for_display(get_db()),
         theme=_theme(today),
+        chore_stats=_chore_stats(today),
         photos={
             "interval_seconds": photos.get_interval_minutes(get_db()) * 60,
             "items": [{"id": p["id"], "url": url_for("display.photo", photo_id=p["id"]), "cached": p["cached"]}
@@ -234,6 +239,20 @@ def _todays_chores(today):
     shared = _shared_color()
     return sorted((_chore_bar(bar, shared) for bar in models.chores_for_day(today)),
                   key=lambda bar: bar["done"])
+
+
+def _chore_stats(today):
+    """Everyone's streak and recent percentage, longest streak first. None when switched off."""
+    if not models.stats_on_display():
+        return None
+    if g.get("fake_now") is None:
+        # As on the admin page: count yesterday's missed chores even if the nightly job didn't run.
+        models.record_chore_history(today)
+    stats = [{"name": s["member"]["name"], "color": s["member"]["color"],
+              "text": text_color_for(s["member"]["color"]),
+              "streak": s["streak"], "percent": s["recent_percent"]}
+             for s in models.chore_stats(today)["members"]]
+    return sorted(stats, key=lambda s: -s["streak"]) or None   # ties stay in member order
 
 
 def _chore_bar(bar, shared_color):

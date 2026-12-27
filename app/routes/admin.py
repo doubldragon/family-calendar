@@ -274,7 +274,17 @@ def _chore_form_context(values, editing=None):
 def stats():
     # Yesterday's missed chores are otherwise saved at 3 am, and never on a dev machine.
     models.record_chore_history(today())
-    return render_template("admin/stats.html", **models.chore_stats(today()))
+    return render_template("admin/stats.html", on_display=models.stats_on_display(),
+                           **models.chore_stats(today()))
+
+
+@bp.route("/stats/display", methods=["POST"])
+@require_pin
+def stats_display():
+    on = "on" in request.form
+    models.set_stats_on_display(on)
+    flash("Chore stats are on the display." if on else "Chore stats are off the display.", "ok")
+    return redirect(url_for("admin.stats"))
 
 
 @bp.route("/chores", methods=["GET", "POST"])

@@ -113,6 +113,17 @@ The **Stats** page shows how everyone is doing:
 - **Monthly success:** the share of each person's chores that were checked off, for up to the last
   6 months. Today isn't included until it's over.
 
+Turn on **Show chore stats on the display** at the top of the page to put them in the photo area,
+at the bottom right of the calendar:
+
+- **Streaks:** a bar per person, longest first, with the number of days on the left. The bar
+  reaches the right edge at 30 days and stays there while the number keeps counting.
+- **Last 2 weeks:** each person's completion percentage for the 14 days up to yesterday.
+
+With no photos the stats are always shown. With photos, they take over at the first photo change
+at least 30 minutes after they last appeared. They stay for as long as a photo does, but at least
+2 minutes and at most 5, and then the next photo follows.
+
 Only today's chores can be checked off, so one that was done but not checked counts as missed.
 
 The QR code sits in the last day on the calendar that has no events, so it moves around. It only

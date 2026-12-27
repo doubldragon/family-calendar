@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Chore stats{% endblock %}
+{% block content %}
+<h1>Chore stats</h1>
+
+<section class="card">
+  <form method="post" action="{{ url_for('admin.stats_display') }}" class="switch-form">
+    <label class="switch-line">
+      <span class="grow">Show chore stats on the display</span>
+      <input type="checkbox" role="switch" class="switch" name="on" {% if on_display %}checked{% endif %}
+             onchange="this.form.requestSubmit()">
+    </label>
+    <noscript><button class="primary">Save</button></noscript>
+  </form>
+  <p class="muted small-text">Streaks and each person's last 2 weeks, in the photo area. With photos, they take
+    a turn about every 30 minutes. Without photos, they're always shown.</p>
+</section>
+
+{% if not members %}
+<section class="card">
+  <p class="muted">No members yet. <a href="{{ url_for('admin.members') }}">Add the first one</a>.</p>
+</section>
+{% else %}
+<section class="card">
+  <h2>Current streaks</h2>
+  <ul class="rows">
+    {% for s in members %}
+    <li class="row">
+      <span class="swatch" style="background: {{ s.member.color }}"></span>
+      <span class="grow">{{ s.member.name }}</span>
+      <span class="{{ 'streak' if s.streak else 'muted' }}">{{ s.streak }} day{{ "s" if s.streak != 1 }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="muted small-text">Days in a row with every chore done. Days without chores are skipped:
+    they don't add to a streak or end it. Today counts once all of today's chores are done.</p>
+</section>
+
+<section class="card">
+  <h2>Monthly success</h2>
+  {% if members | map(attribute="months") | sum(start=[]) | sum(attribute="assigned") %}
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Monthly success">
+    <table class="stats">
+      <thead>
+        <tr>
+          <th scope="col">Member</th>
+          {% for month in months %}<th scope="col">{{ month.strftime("%b %Y") }}</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in members %}
+        <tr>
+          <th scope="row"><span class="swatch small" style="background: {{ s.member.color }}"></span> {{ s.member.name }}</th>
+          {% for m in s.months %}
+          <td>{% if m.percent is none %}<span class="muted">–</span>{% else %}<strong>{{ m.percent }}%</strong>
+            <small class="muted">{{ m.done }} of {{ m.assigned }}</small>{% endif %}</td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="muted small-text">Chores checked off out of chores assigned, through yesterday.</p>
+  {% else %}
+  <p class="muted">Nothing yet. Each day's chores are counted once the day is over.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

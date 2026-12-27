@@ -388,5 +388,11 @@ def test_api_birthdays(dev_app):
 
 
 @needs_node
+def test_streak_bar_and_stats_turn():
+    assert run_js("[0, 15, 30, 45].map(L.streakAt)") == [0, 0.5, 1, 1]
+    assert run_js("[60, 120, 240, 420, 3600].map(L.statsHoldSeconds)") == [120, 120, 240, 300, 300]
+
+
+@needs_node
 def test_join_names():
     assert run_js('[["A"], ["A", "B"], ["A", "B", "C"]].map(L.joinNames)') == ["A", "A & B", "A, B & C"]

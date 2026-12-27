@@ -175,6 +175,7 @@ family-calendar/
 - Skipped nights are caught up on the next run. Days before yesterday without any checks are left out (the Pi was probably off).
 - `chore_history_start` in settings is the first day with complete data. Earlier rows are completed chores only.
 - **Stats page** (`/admin/stats`, added 2026-12-27): `models.chore_stats` gives each current member's streak and monthly success. Only days from `chore_history_start` to yesterday count, except that today adds to a streak once all its chores are done. Percentages are chores done out of assigned, rounded down. Days without chores neither add to a streak nor end it. Opening the page runs `record_chore_history` first, so yesterday's missed chores count before 3:00 am and on a dev machine.
+- **Stats on the display** (added 2026-12-27, off by default): a switch on the Stats page (`display_chore_stats` in settings) adds `chore_stats` to `/api/display`: streak and last-14-days percentage per member, longest streak first. They're drawn at the bottom of the photo area. A streak bar moves in 30 steps, then stays at the right edge. With no photos they're always up. Otherwise they replace the photo at the first photo change at least 30 min after they last came up (every 7 min: at 35 min), for one photo interval limited to 2–5 min; the photo timer restarts after that, so photos still show when the interval is over 30 min. Dev only: `?photo_seconds=5&stats_seconds=20` speeds it up, without the 2–5 min limit.
 
 ### 5. Auth
 - On first run, `/admin` asks for a PIN to be set. It is stored as a hash (werkzeug).
