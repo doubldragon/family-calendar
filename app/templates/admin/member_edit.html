@@ -7,4 +7,31 @@
   {% set submit_label = "Save" %}
   {% include "admin/_member_form.html" %}
 </section>
+
+<section class="card">
+  <h2>PIN</h2>
+  <p class="muted">{% if member.pin_hash %}{{ member.name }} has a PIN. Changing or removing it signs them out on their phone.
+    {%- else %}{{ member.name }} has no PIN yet. Set one here, or they can choose their own on the chores page.{% endif %}</p>
+  <form method="post" action="{{ url_for('admin.member_pin', member_id=member.id) }}" class="member-form">
+    <label class="grow">New PIN (4–8 digits)
+      <input name="pin" type="password" inputmode="numeric" pattern="\d{4,8}" autocomplete="new-password" required>
+    </label>
+    <button class="primary">Set PIN</button>
+    {% if member.pin_hash %}<button name="remove" value="1" class="button" formnovalidate>Remove PIN</button>{% endif %}
+  </form>
+</section>
+
+<section class="card">
+  <form method="post" action="{{ url_for('admin.member_admin', member_id=member.id) }}" class="switch-form">
+    <label class="switch-line">
+      <span class="grow">Admin</span>
+      <input type="checkbox" role="switch" class="switch" name="on" {% if member.is_admin %}checked{% endif %}
+             {% if not member.pin_hash %}disabled{% endif %} onchange="this.form.requestSubmit()">
+    </label>
+    <noscript><button class="primary">Save</button></noscript>
+  </form>
+  <p class="muted small-text">{% if member.pin_hash %}{{ member.name }}'s own PIN gives them the admin view: on the chores page,
+    everyone's chores and stats, and checking off chores for anyone. These settings pages still need the admin PIN.
+    {%- else %}Set a PIN for {{ member.name }} first.{% endif %}</p>
+</section>
 {% endblock %}

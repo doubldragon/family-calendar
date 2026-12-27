@@ -59,6 +59,24 @@ def update_member(member_id, name, color, birthday=None):
     db.commit()
 
 
+def set_member_pin(member_id, pin_hash):
+    """The member's own PIN, already hashed. None removes it, and with it being
+    an admin: anyone can choose a PIN for a member who has none."""
+    db = get_db()
+    db.execute("UPDATE members SET pin_hash = ?, is_admin = is_admin AND ? WHERE id = ?",
+               (pin_hash, pin_hash is not None, member_id))
+    db.commit()
+
+
+def set_member_admin(member_id, on: bool) -> bool:
+    """Make the member an admin, or not. False if they have no PIN."""
+    db = get_db()
+    cur = db.execute("UPDATE members SET is_admin = ? WHERE id = ? AND (pin_hash IS NOT NULL OR NOT ?)",
+                     (on, member_id, on))
+    db.commit()
+    return cur.rowcount == 1
+
+
 def birthday_in(birthday: date, year: int) -> date:
     """The day a birthday falls on in `year`. Feb 29 birthdays are Feb 28 in other years."""
     try:

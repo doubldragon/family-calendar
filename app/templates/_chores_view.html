@@ -1,0 +1,48 @@
+{# The signed-in part of the chores page, loaded by chores.js. One member's chores, or everyone's for an admin. #}
+{% macro bar(c, members) %}
+<span class="chore" style="background: {{ c.color }}; color: {{ c.text }}">
+  <span class="name">{{ c.chore }}</span>
+  <span class="who">
+    {%- if members | length == 1 %}{{ members[0].name }}
+    {%- else %}{% for m in members %}<span class="initial" title="{{ m.name }}" style="background: {{ m.color }}; color: {{ m.text }}">{{ m.name[0] | upper }}</span>{% endfor %}
+    {%- endif -%}
+  </span>
+</span>
+{% endmacro %}
+{% macro percent(value) %}{% if value is none %}–{% else %}{{ value }}%{% endif %}{% endmacro %}
+<header class="who-bar"{% if who.color %} style="background: {{ who.color }}; color: {{ who.text }}"{% endif %}>
+  <span class="who-name">{{ who.name }}{% if admin and who.color %} <small>Admin</small>{% endif %}</span>
+  <button type="button" id="switch">Switch</button>
+</header>
+<main data-date="{{ today.isoformat() }}">
+  <p class="error" role="alert" hidden></p>
+  <h1>Today's Chores</h1>
+  {% for c, m in rows %}
+  <label class="row">
+    <input type="checkbox" autocomplete="off" data-url="{{ url_for('display.chore_done', chore_id=c.id) }}"
+           data-member="{{ m.id }}"{{ " checked" if m.done }}>
+    {{ bar({"chore": c.chore, "color": m.color, "text": m.text}, [m]) }}
+  </label>
+  {% else %}
+  <p class="empty">No chores today</p>
+  {% endfor %}
+
+  <h1>Tomorrow's Chores</h1>
+  {% for c in tomorrow %}
+  <div class="row">{{ bar(c, c.members) }}</div>
+  {% else %}
+  <p class="empty">No chores tomorrow</p>
+  {% endfor %}
+
+  <section id="stats">
+    <h1>{{ "Stats" if admin else "Your Stats" }}</h1>
+    {% for s in stats %}
+    {% if admin %}<h2><span class="initial" style="background: {{ s.member.color }}; color: {{ s.text }}">{{ s.member.name[0] | upper }}</span> {{ s.member.name }}</h2>{% endif %}
+    <dl class="stats">
+      <div><dt>Streak</dt><dd>{{ s.streak }} day{{ "s" if s.streak != 1 }}</dd></div>
+      <div><dt>Last 2 weeks</dt><dd>{{ percent(s.recent_percent) }}</dd></div>
+      <div><dt>{{ today.strftime("%B") }}</dt><dd>{{ percent(s.months[0].percent) }}</dd></div>
+    </dl>
+    {% endfor %}
+  </section>
+</main>

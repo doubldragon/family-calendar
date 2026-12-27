@@ -1,4 +1,4 @@
-"""Kiosk display, the chores page for phones, their JSON API, and the health check. No PIN required."""
+"""Kiosk display and health check (no PIN), and the chores page for phones (each member's own PIN)."""
 
 import io
 import re
@@ -9,8 +9,9 @@ from urllib.parse import urlsplit
 import segno
 from flask import (Blueprint, Response, abort, current_app, g, jsonify, redirect,
                    render_template, request, send_file, url_for)
+from werkzeug.security import generate_password_hash
 
-from .. import clock, models, photos, screen, themes, weather
+from .. import auth, clock, models, photos, screen, themes, weather
 from ..colors import text_color_for
 from ..db import get_db
 
@@ -149,13 +150,77 @@ def api_display():
 
 @bp.route("/chores")
 def chores():
-    """Phone page: check off today's chores, one row per person; tomorrow's are read-only."""
+    """Phone page: pick who you are and enter your PIN. chores.js then loads chores_view()
+    with the token the phone has saved, so this page itself shows nobody's chores."""
+    members = [{"id": m["id"], "name": m["name"], "color": m["color"],
+                "text": text_color_for(m["color"]), "has_pin": m["pin_hash"] is not None}
+               for m in models.list_members()]
+    return render_template("chores.html", members=members, has_admin=auth.pin_is_set(),
+                           theme=_theme(clock.today()))
+
+
+@bp.route("/chores/sign-in", methods=["POST"])
+def chores_sign_in():
+    """Body: {"who": 1 or "admin", "pin": "1234", "create": false} -> {"token": ...} to keep on the phone.
+
+    "create" chooses a PIN for a member who has none. 409 with "has_pin" if the page was out of
+    date about that. JSON only, like chore_done().
+    """
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not isinstance(body.get("pin"), str):
+        abort(400)
+    who, pin = body.get("who"), body["pin"]
+    member = None
+    if who == "admin":
+        if not auth.pin_is_set():
+            abort(404)
+    elif type(who) is int:
+        member = models.get_member(who) or abort(404)
+        has_pin = member["pin_hash"] is not None
+        if has_pin == bool(body.get("create")):
+            return jsonify(has_pin=has_pin, error="You already have a PIN. Enter it here." if has_pin
+                           else "Your PIN was removed. Choose a new one."), 409
+        if not has_pin:
+            if not auth.PIN_RE.match(pin):
+                return jsonify(error=auth.PIN_RULE), 400
+            models.set_member_pin(who, generate_password_hash(pin))
+            return jsonify(token=auth.device_token(models.get_member(who)))
+    else:
+        abort(400)
+    error = auth.pin_error(pin, member)
+    if error:
+        return jsonify(error=error), 403
+    return jsonify(token=auth.device_token(member))
+
+
+@bp.route("/chores/view")
+def chores_view():
+    """The signed-in part of the page (HTML): a member's own chores and stats, or everyone's for
+    an admin (an admin member's own come first). Today's chores have one row per person; tomorrow's are read-only."""
+    user = auth.signed_in_user() or abort(401)
+    admin = auth.is_admin(user)
+    own_id = None if user == "admin" else user["id"]
+
+    def mine(member_id):
+        return admin or member_id == own_id
+
     today = clock.today()
     shared = _shared_color()
     rows = [(bar, member) for bar in (_chore_bar(b, shared) for b in models.chores_for_day(today))
-            for member in bar["members"]]
-    tomorrow = [_chore_bar(b, shared) for b in models.chores_for_day(today + timedelta(days=1))]
-    return render_template("chores.html", today=today, rows=rows, tomorrow=tomorrow, theme=_theme(today))
+            for member in bar["members"] if mine(member["id"])]
+    rows.sort(key=lambda row: row[1]["id"] != own_id)
+    tomorrow = [_chore_bar(b, shared) for b in models.chores_for_day(today + timedelta(days=1))
+                if any(mine(m["id"]) for m in b["members"])]
+    _record_missed(today)
+    stats = [s | {"text": text_color_for(s["member"]["color"])}
+             for s in models.chore_stats(today, months=1)["members"] if mine(s["member"]["id"])]
+    stats.sort(key=lambda s: s["member"]["id"] != own_id)
+    who = ({"name": "Admin"} if user == "admin" else
+           {"name": user["name"], "color": user["color"], "text": text_color_for(user["color"])})
+    resp = current_app.make_response(render_template(
+        "_chores_view.html", who=who, admin=admin, today=today, rows=rows, tomorrow=tomorrow, stats=stats))
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @bp.route("/api/chores")
@@ -167,14 +232,18 @@ def api_chores():
 
 @bp.route("/api/chores/<int:chore_id>/done", methods=["PUT"])
 def chore_done(chore_id):
-    """Body: {"member_id": 1, "date": "2026-12-16", "done": true}. Only today can be changed.
+    """Body: {"member_id": 1, "date": "2026-12-16", "done": true}. Only today can be changed,
+    by the member themselves or an admin.
 
     JSON only: a browser won't send that from another website without permission.
     """
+    user = auth.signed_in_user() or abort(401)
     body = request.get_json(silent=True)
     if (not isinstance(body, dict) or type(body.get("member_id")) is not int
             or type(body.get("done")) is not bool):
         abort(400)
+    if not auth.is_admin(user) and user["id"] != body["member_id"]:
+        abort(403)
     now = clock.now()
     # The date is the one the page was showing: it may have been left open since yesterday.
     if body.get("date") != now.date().isoformat() or not models.set_chore_done(
@@ -241,13 +310,17 @@ def _todays_chores(today):
                   key=lambda bar: bar["done"])
 
 
+def _record_missed(today):
+    """Count yesterday's missed chores even if the nightly job didn't run (not on a pretend date)."""
+    if g.get("fake_now") is None:
+        models.record_chore_history(today)
+
+
 def _chore_stats(today):
     """Everyone's streak and recent percentage, longest streak first. None when switched off."""
     if not models.stats_on_display():
         return None
-    if g.get("fake_now") is None:
-        # As on the admin page: count yesterday's missed chores even if the nightly job didn't run.
-        models.record_chore_history(today)
+    _record_missed(today)
     stats = [{"name": s["member"]["name"], "color": s["member"]["color"],
               "text": text_color_for(s["member"]["color"]),
               "streak": s["streak"], "percent": s["recent_percent"]}

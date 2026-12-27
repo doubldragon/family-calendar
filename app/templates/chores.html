@@ -1,14 +1,4 @@
-{# Phone page: check off today's chores. Anyone on the home network can use it (no PIN). #}
-{% macro bar(c, members) %}
-<span class="chore" style="background: {{ c.color }}; color: {{ c.text }}">
-  <span class="name">{{ c.chore }}</span>
-  <span class="who">
-    {%- if members | length == 1 %}{{ members[0].name }}
-    {%- else %}{% for m in members %}<span class="initial" title="{{ m.name }}" style="background: {{ m.color }}; color: {{ m.text }}">{{ m.name[0] | upper }}</span>{% endfor %}
-    {%- endif -%}
-  </span>
-</span>
-{% endmacro %}
+{# Phone page: pick who you are and enter your PIN, then chores.js loads _chores_view.html into #view. #}
 <!doctype html>
 <html lang="en">
 <head>
@@ -19,25 +9,41 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/chores-page.css') }}">
   <style>:root { --theme-bg: {{ theme.bg }}; --theme-secondary: {{ theme.secondary }}; }</style>
 </head>
-<body data-date="{{ today.isoformat() }}">
-  <h1>Today's Chores</h1>
-  <p id="error" class="error" role="alert" hidden></p>
-  {% for c, m in rows %}
-  <label class="row">
-    <input type="checkbox" autocomplete="off" data-url="{{ url_for('display.chore_done', chore_id=c.id) }}"
-           data-member="{{ m.id }}"{{ " checked" if m.done }}>
-    {{ bar({"chore": c.chore, "color": m.color, "text": m.text}, [m]) }}
-  </label>
-  {% else %}
-  <p class="empty">No chores today</p>
-  {% endfor %}
+<body data-view-url="{{ url_for('display.chores_view') }}" data-sign-in-url="{{ url_for('display.chores_sign_in') }}">
+  <div id="view" hidden></div>
 
-  <h1>Tomorrow's Chores</h1>
-  {% for c in tomorrow %}
-  <div class="row">{{ bar(c, c.members) }}</div>
-  {% else %}
-  <p class="empty">No chores tomorrow</p>
-  {% endfor %}
+  <main id="picker" hidden>
+    <h1>Who are you?</h1>
+    {% for m in members %}
+    <button type="button" class="person" data-who="{{ m.id }}" data-name="{{ m.name }}" data-has-pin="{{ m.has_pin | tojson }}"
+            style="background: {{ m.color }}; color: {{ m.text }}">{{ m.name }}</button>
+    {% else %}
+    <p class="empty">No family members yet. Add them on the admin page.</p>
+    {% endfor %}
+    {% if has_admin %}
+    <button type="button" class="person admin" data-who="admin" data-name="Admin" data-has-pin="true">Admin</button>
+    {% endif %}
+  </main>
+
+  <form id="pin-form" hidden>
+    <header class="who-bar"><span class="who-name"></span><button type="button" id="back">Back</button></header>
+    <main>
+      <h1 id="pin-title"></h1>
+      <p id="pin-help" class="empty">4 to 8 digits. You'll use it to sign in on another phone.</p>
+      <label>PIN
+        <input name="pin" type="password" inputmode="numeric" pattern="\d{4,8}" title="4 to 8 digits" autocomplete="off" required>
+      </label>
+      <label id="confirm">Enter it again
+        <input name="confirm" type="password" inputmode="numeric" autocomplete="off">
+      </label>
+      <p id="pin-error" class="error" role="alert" hidden></p>
+      <button class="submit"></button>
+    </main>
+  </form>
+
+  <p id="offline" class="error" role="alert" hidden>Can't load your chores. Check that you're on the home Wi-Fi.
+    <button type="button" id="retry">Try again</button></p>
+  <noscript><p class="error">This page needs JavaScript.</p></noscript>
   <script src="{{ url_for('static', filename='js/chores.js') }}"></script>
 </body>
 </html>

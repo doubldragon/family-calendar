@@ -230,6 +230,14 @@ MIGRATIONS = [
     DROP TABLE calendars;
     ALTER TABLE calendars_new RENAME TO calendars;
     """,
+    # 11: each member's own PIN (hashed; NULL = not chosen yet)
+    """
+    ALTER TABLE members ADD COLUMN pin_hash TEXT;
+    """,
+    # 12: admin members: their own PIN gives the admin view of members' pages (they always have a PIN)
+    """
+    ALTER TABLE members ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0;
+    """,
 ]
 
 

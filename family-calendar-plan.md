@@ -12,7 +12,7 @@ A Raspberry Pi wired to a monitor acts as a family wall display. The left part o
 | Cyclical rotation | Moves to the next person on each scheduled day (one or more weekdays chosen per chore) |
 | Non-cyclical chores | Shown on specific calendar date(s), with every assignee listed, and as "Upcoming" for the 3 days before |
 | Display | Chromium in kiosk mode at `http://localhost:5000/display`. No touchscreen, so the display is read-only |
-| Checking off chores | From a phone at `/chores`, reached by a QR code on the calendar. No PIN: anyone on the home network can check off any chore |
+| Checking off chores | From a phone at `/chores`, reached by a QR code on the calendar. Each member signs in with their own PIN and sees only their chores; the admin PIN shows everyone's |
 | Screen schedule | Monitor off from 11:00 pm to 6:30 am (set in `settings.toml`), and during vacations |
 | Vacations | Entered on the admin Calendars page. Shown as events in the shared color. Screen off from noon on the first day to noon on the last; chores paused on every day in between, inclusive |
 | Layout split | 75/25, set in `settings.toml` (no UI for now) |
@@ -29,7 +29,7 @@ A Raspberry Pi wired to a monitor acts as a family wall display. The left part o
 Raspberry Pi
  ├─ systemd: family-calendar.service  → Flask app (gunicorn) on 0.0.0.0:5000
  │     ├─ /display          kiosk page (no PIN needed, read-only)
- │     ├─ /chores           phone page for checking off chores (no PIN needed)
+ │     ├─ /chores           phone page for checking off chores (each member's own PIN)
  │     ├─ /admin/...        member / calendar / chore management (PIN)
  │     ├─ /api/...          JSON endpoints
  │     ├─ /healthz          used by the auto-updater
@@ -85,7 +85,7 @@ family-calendar/
 
 ## Data model (SQLite)
 - **vacations**: id, name, start_date, end_date (ISO dates, both days included; migration 9)
-- **members**: id, name, color (hex), sort_order, birthday (ISO date or NULL; migration 6)
+- **members**: id, name, color (hex), sort_order, birthday (ISO date or NULL; migration 6), pin_hash (the member's own PIN, NULL until chosen; migration 11), is_admin (migration 12)
 - **calendars**: id, name, url, member_id (FK, NULL = shared calendar), enabled, last_fetched (last success), last_error. Shared calendars have no color of their own (migration 10)
 - **`shared_color` setting**: the one color for shared calendars, shared chores and vacations (Members page). Migration 10 seeded it from the first shared calendar's color; gray (`models.DEFAULT_SHARED_COLOR`) until chosen
 - **events_cache**: calendar_id, uid, start, end, all_day, summary (rebuilt on each fetch)
@@ -164,9 +164,12 @@ family-calendar/
 - **"Upcoming:" (added 2026-12-16):** under today's list, specific-date chores due in the next 3 days (`UPCOMING_CHORE_DAYS` in `routes/display.py`), grouped under a weekday heading (Mon, Tue, …), soonest first. On the day itself a chore moves to the regular list. Rotating chores aren't included, and the section is hidden when empty.
 
 ### 4b. Checking off chores (`/chores`, added 2026-12-16)
-- **Today's Chores:** a checkbox and a chore bar per row. A shared chore gets one row per person, in that person's color. Checked chores are crossed out and keep their place in the list.
+- **Signing in** (added 2026-12-27): `/chores` lists the members as buttons in their colors, plus Admin (the admin PIN). A member without a PIN creates one. `POST /chores/sign-in` returns a signed token, which the phone keeps in local storage (never the PIN) and sends as `Authorization: Bearer`. It holds the member's id and a fingerprint of the PIN's hash, so changing or removing a PIN signs their phones out. Member tokens don't expire; admin tokens last 30 days. Five wrong PINs lock that member out for a minute, per device.
+- `chores.js` loads the rest from `/chores/view`: a bar with the person's name, their chores and their stats (streak, last 14 days, this month). The admin sees everyone's. The server checks the token when saving too: members can only change their own chores, the admin anyone's.
+- **Admin members** (`is_admin`, switched on the member's Edit page): a general role, meant for future pages too. Any page for members can use `auth.signed_in_user()` and `auth.is_admin()`, and the same saved token. On the chores page an admin member gets the admin view, with their name in the bar and their own chores and stats first. It's looked up on every request, so changes apply at once. Only a member with a PIN can be an admin, and removing the PIN removes it, because anyone can choose a PIN for a member without one. `/admin` still needs the admin PIN.
+- **Today's Chores:** a checkbox and a chore bar per row. For the admin, a shared chore gets one row per person, in that person's color. Checked chores are crossed out and keep their place in the list.
 - **Tomorrow's Chores:** read-only, drawn as the display would draw that day (shared chores combined).
-- Each tap saves straight away (`PUT /api/chores/<id>/done`). If it can't be saved, the box flips back with a message. The server only accepts today's date and a person who has that chore today, so a page left open overnight reloads instead of marking the wrong day. The page also reloads when the phone comes back to it.
+- Each tap saves straight away (`PUT /api/chores/<id>/done`). If it can't be saved, the box flips back with a message. The server only accepts today's date and a person who has that chore today, so a page left open overnight refreshes instead of marking the wrong day. The page also refreshes when the phone comes back to it.
 - The API takes JSON only, so another website can't submit it from someone's browser.
 
 ### 4c. Chore history (added 2026-12-17)
@@ -311,7 +314,7 @@ Goal: a public GitHub repo that another family can fork and set up from the docs
 8. Auto-update (`update.sh`, `/healthz`, rollback, timer), DB migrations, nightly backups, version on the admin page ✓ (tested locally against a fake remote; real-Pi run pending)
 
 ## Verification
-- `pytest`: color distance (near-identical colors rejected, distinct ones allowed); cyclical rotation (Monday-only advances weekly, multi-weekday advances per occurrence, wraps around, re-anchor keeps order); non-cyclical chores show on their dates and as upcoming; checking chores off (shared chores, order, only today, no PIN), the nightly chore history (missed chores, edits, deletions, skipped nights), the QR code and where it goes; ICS expansion of a sample recurring `.ics` file; weather parsing with a mocked Open-Meteo response; album links, iCloud (redirect, video skip, size choice) and Google page parsing with fake responses, sync add/remove/keep-on-error, on-demand fetch, cache pruning and the outage fallback.
+- `pytest`: color distance (near-identical colors rejected, distinct ones allowed); cyclical rotation (Monday-only advances weekly, multi-weekday advances per occurrence, wraps around, re-anchor keeps order); non-cyclical chores show on their dates and as upcoming; checking chores off (shared chores, order, only today, member PINs), the nightly chore history (missed chores, edits, deletions, skipped nights), the QR code and where it goes; ICS expansion of a sample recurring `.ics` file; weather parsing with a mocked Open-Meteo response; album links, iCloud (redirect, video skip, size choice) and Google page parsing with fake responses, sync add/remove/keep-on-error, on-demand fetch, cache pruning and the outage fallback.
 - Photos with real albums: iCloud confirmed with a real 154-photo album (2026-11-30), and an iOS 27 `photos.icloud.com/shared/album/` link with an 18-photo album (2026-11-30). Google Photos still to try with a real album.
 - Screen schedule: run `screen-off.sh` / `screen-on.sh` by hand on the Pi, then check `systemctl --user list-timers`.
 - Locally: run `./scripts/dev.sh` and `seed_dev.py`. Open `/display?frame=1920x1080` and step through `?date=` values to check rotation and the month grid. Confirm the dev options do nothing without `FAMCAL_DEV=1`.

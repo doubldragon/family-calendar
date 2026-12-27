@@ -27,6 +27,13 @@ Add each person. Every member gets a **color**, used for their calendar events a
 - Text on each color is set to black or white automatically, whichever reads better.
 - **Birthday** (optional): on the day, that date on the calendar turns into a banner in their
   color with a 🎂 and their name. The year isn't shown.
+- **PIN:** each person has their own PIN for checking off chores on their phone. They
+  choose it the first time, or you can set it under **Edit**. If they forget it, set a new one or
+  remove it so they can choose again. Either way they're signed out on their phone.
+- **Admin:** a switch under **Edit**, for members who have a PIN. Their own PIN
+  then gives them the admin view. On the chores page that's everyone's chores and stats, and
+  checking off chores for anyone. Make sure they're the one who
+  knows that PIN. Removing the PIN turns this off. These settings pages still need the admin PIN.
 - **Shared color:** set at the bottom of the page. It's used for everything that isn't one
   person's: events from shared calendars, chores with more than one person, and vacations. It
   must stand apart from the members' colors too. Until you choose one, it's gray.
@@ -90,16 +97,28 @@ Scan the **QR code** on the calendar with a phone on your home Wi-Fi, or open `/
 same address as the admin page, e.g. `http://192.168.1.50:5000/chores`. Bookmark it or add it to
 the phone's home screen to skip the scan next time.
 
-- **Today's Chores:** tap a chore to check it off, and tap again to undo. A shared chore has a
-  row for each person, so everyone checks off their own part.
+The first time, tap your name and enter your PIN, or create one if you don't have one yet. The
+phone remembers you after that. **Switch** at the top signs in someone else.
+
+- **Today's Chores:** your own chores. Tap one to check it off, and tap again to undo. On a shared
+  chore, everyone checks off their own part.
 - **Tomorrow's Chores:** a preview. These can't be checked off ahead of time.
+- **Your Stats:** your streak, and how many of your chores you've done in the last 2 weeks and this
+  month.
+
+A member set as an admin sees everyone's chores and stats, their own first, and can check off chores
+for anyone.
+
+**Admin**, below the names, does the same with the admin PIN. It shows everyone's chores and stats, and can check
+off chores for anyone, such as a child without a phone. It asks for the PIN again after 30 days.
 
 The calendar follows within about 10 seconds. A finished chore is crossed out, changes
 from a solid bar to an outline, and moves to the bottom of Today's Chores. On a shared chore,
 each person's circle moves to the right and looks pressed in when they're done. The chore is
 finished once everyone is.
 
-There's no PIN on this page: anyone on your home network can check off any chore.
+Until someone has a PIN, anyone on your home network can choose one for them. If that happens,
+remove it on their Edit page.
 
 Each night the Pi also saves which of the day's chores weren't checked off. This history is kept
 even if you delete the chore or the person.

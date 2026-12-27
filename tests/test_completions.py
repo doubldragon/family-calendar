@@ -4,7 +4,7 @@ from datetime import date, datetime
 
 import pytest
 
-from app import db, models
+from app import auth, db, models
 from app.routes import display
 
 TODAY = "2026-12-09"
@@ -24,7 +24,12 @@ def ids(dev_app):
 
 @pytest.fixture
 def web(dev_app):
-    return dev_app.test_client()   # never logged in: no PIN needed
+    """A phone signed in as the admin. Members' own sign-in is in test_member_pins.py."""
+    client = dev_app.test_client()
+    with dev_app.test_request_context():
+        models.set_setting("admin_pin_hash", "not a real hash")
+        client.environ_base["HTTP_AUTHORIZATION"] = f"Bearer {auth.device_token()}"
+    return client
 
 
 def mark(web, chore, member, done=True, day=TODAY):
@@ -83,8 +88,8 @@ def test_bad_requests(web, ids, kwargs):
 
 def test_page(web, ids):
     mark(web, ids["dishes"], ids["alex"])
-    html = web.get(f"/chores?date={TODAY}").text
-    today, tomorrow = html.split("Tomorrow's Chores")
+    html = web.get(f"/chores/view?date={TODAY}").text
+    today, tomorrow = html.split('id="stats"')[0].split("Tomorrow's Chores")
     # Today: a row per person, in the usual order even though Dishes is done
     assert today.count('type="checkbox"') == 3 and today.count(" checked>") == 1
     assert today.index("Dishes") < today.index("Rake")
@@ -96,7 +101,7 @@ def test_page(web, ids):
 
 
 def test_page_with_no_chores(web):
-    html = web.get("/chores").text
+    html = web.get("/chores/view").text
     assert "No chores today" in html and "No chores tomorrow" in html
 
 

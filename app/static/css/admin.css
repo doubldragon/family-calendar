@@ -124,6 +124,7 @@ details.past summary { cursor: pointer; color: var(--muted); font-weight: 600; }
                  border-radius: 50%; background: #fff; transition: transform .15s; }
 .switch:checked { background: var(--accent); }
 .switch:checked::after { transform: translateX(1.25rem); }
+.switch:disabled { opacity: .4; cursor: default; }
 .switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .streak { font-weight: 700; }
 .table-scroll { overflow-x: auto; }
