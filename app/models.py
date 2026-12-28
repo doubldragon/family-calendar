@@ -1,5 +1,6 @@
 """Data access helpers."""
 
+import secrets
 from datetime import date, datetime, timedelta
 
 from . import chores as rules
@@ -75,6 +76,23 @@ def set_member_admin(member_id, on: bool) -> bool:
                      (on, member_id, on))
     db.commit()
     return cur.rowcount == 1
+
+
+def set_avatar(member_id, image: bytes | None):
+    """The member's picture, from avatars.make_avatar(). None removes it."""
+    db = get_db()
+    with db:
+        if image is None:
+            db.execute("DELETE FROM avatars WHERE member_id = ?", (member_id,))
+        else:
+            db.execute("INSERT OR REPLACE INTO avatars (member_id, image) VALUES (?, ?)", (member_id, image))
+        db.execute("UPDATE members SET avatar = ? WHERE id = ?",
+                   (secrets.token_hex(8) if image else None, member_id))
+
+
+def get_avatar(member_id) -> bytes | None:
+    row = get_db().execute("SELECT image FROM avatars WHERE member_id = ?", (member_id,)).fetchone()
+    return row["image"] if row else None
 
 
 def birthday_in(birthday: date, year: int) -> date:
@@ -442,6 +460,13 @@ def stats_on_display() -> bool:
 
 def set_stats_on_display(on: bool):
     set_setting("display_chore_stats", "1" if on else "0")
+
+
+def set_member_stats_on_display(member_id, on: bool):
+    """Whether this member is among the stats on the wall display. Other pages show them either way."""
+    db = get_db()
+    db.execute("UPDATE members SET stats_on_display = ? WHERE id = ?", (on, member_id))
+    db.commit()
 
 
 def upcoming_dated_chores(today: date, days: int):

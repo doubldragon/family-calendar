@@ -134,6 +134,13 @@ details.past summary { cursor: pointer; color: var(--muted); font-weight: 600; }
 .stats th:first-child { padding-left: 0; text-align: left; }
 .stats td small { display: block; }
 
+/* --- Member's picture (or initial) --- */
+.picture-line { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; }
+.picture-line p { margin: 0; }
+.member-circle { flex: none; display: grid; place-items: center; width: 4.5rem; height: 4.5rem; border-radius: 50%;
+                 font-size: 2rem; font-weight: 700; line-height: 1; }
+.member-circle.avatar { padding: 4px; }
+
 /* --- Calendars --- */
 .input-row { display: flex; gap: .5rem; margin-top: .25rem; }
 .input-row input { margin-top: 0; flex: 1; min-width: 0; }

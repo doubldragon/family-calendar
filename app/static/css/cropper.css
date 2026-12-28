@@ -1,0 +1,20 @@
+/* "Position the picture" (cropper.js), on the chores page and the admin's Edit member page. */
+.cropper { width: min(400px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 16px; border: 0; border-radius: 14px;
+           background: #fff; color: #1f2329; box-shadow: 0 12px 40px rgb(0 0 0 / .35); }
+.cropper::backdrop { background: rgb(0 0 0 / .6); }
+.cropper h2 { margin: 0 0 12px; font-size: 20px; }
+/* Leaves room for the title, zoom and buttons on a short screen. */
+.cropper-stage { position: relative; width: min(100%, calc(100dvh - 220px)); min-width: 140px; aspect-ratio: 1; margin: 0 auto;
+                 border-radius: 8px; overflow: hidden; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.cropper-stage:active { cursor: grabbing; }
+.cropper-stage:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+.cropper-stage canvas { display: block; width: 100%; height: 100%; }
+/* What's outside the circle is dimmed. */
+.cropper-stage::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+                        box-shadow: 0 0 0 100vmax rgb(0 0 0 / .55), inset 0 0 0 2px #fff; }
+.cropper label { display: flex; align-items: center; gap: 12px; margin: 14px 0; font-weight: 600; }
+.cropper input { flex: 1; min-width: 0; width: auto; height: 28px; margin: 0; padding: 0; accent-color: #2563eb; }
+.cropper-buttons { display: flex; gap: 10px; }
+.cropper-buttons button { flex: 1; min-height: 46px; padding: 8px 12px; border: 1px solid #9ca3af; border-radius: 10px;
+                          background: #fff; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.cropper-buttons .cropper-use { border-color: #2563eb; background: #2563eb; color: #fff; }

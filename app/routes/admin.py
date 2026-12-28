@@ -8,7 +8,7 @@ from datetime import date
 from werkzeug.security import generate_password_hash
 
 from .. import chores as rules
-from .. import ics, models, photos, themes, version, weather
+from .. import avatars, ics, models, photos, themes, version, weather
 from ..db import get_db
 from ..auth import PIN_RE, PIN_RULE, require_pin
 from ..clock import today
@@ -175,7 +175,29 @@ def edit_member(member_id):
         form=form,
         others=_others_json(exclude_member=member_id),
         min_distance=_min_distance(),
+        text=text_color_for(member["color"]),
+        picture_types=avatars.ACCEPT,
     )
+
+
+@bp.route("/members/<int:member_id>/picture", methods=["POST"])
+@require_pin
+def member_picture(member_id):
+    """Set or remove a member's picture. They can do it themselves on the chores page."""
+    member = models.get_member(member_id) or abort(404)
+    file = request.files.get("picture")
+    if "remove" in request.form:
+        models.set_avatar(member_id, None)
+        flash(f"Removed {member['name']}'s picture.", "ok")
+    elif not file or not file.filename:
+        flash("Choose a picture first.", "error")
+    else:
+        try:
+            models.set_avatar(member_id, avatars.make_avatar(file.stream))
+            flash(f"Saved {member['name']}'s picture.", "ok")
+        except avatars.AvatarError as exc:
+            flash(str(exc), "error")
+    return redirect(url_for("admin.edit_member", member_id=member_id))
 
 
 @bp.route("/members/<int:member_id>/pin", methods=["POST"])
@@ -316,6 +338,17 @@ def stats_display():
     on = "on" in request.form
     models.set_stats_on_display(on)
     flash("Chore stats are on the display." if on else "Chore stats are off the display.", "ok")
+    return redirect(url_for("admin.stats"))
+
+
+@bp.route("/stats/display/<int:member_id>", methods=["POST"])
+@require_pin
+def stats_display_member(member_id):
+    """Include the member in the stats on the display, or leave them out."""
+    member = models.get_member(member_id) or abort(404)
+    on = "on" in request.form
+    models.set_member_stats_on_display(member_id, on)
+    flash(f"{member['name']}'s stats are {'on' if on else 'off'} the display.", "ok")
     return redirect(url_for("admin.stats"))
 
 

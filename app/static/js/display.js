@@ -353,20 +353,29 @@
     }
   }
 
-  // One person: their name. Several: a circle each, in their color, with their initial;
+  // A person's circle: their picture ringed in their color, or their initial.
+  function personDot(cls, m, done = false) {
+    if (m.avatar) {
+      const dot = el("span", `${cls} avatar`);
+      dot.style.background = (done ? "linear-gradient(rgb(255 255 255 / .6) 0 0), " : "") +
+        `url("${m.avatar}") center / cover no-repeat content-box, ${m.color}`;
+      return dot;
+    }
+    const dot = el("span", cls, [...m.name][0].toUpperCase());
+    if (!done) dot.style.background = m.color;
+    dot.style.color = done ? m.color : m.text;
+    return dot;
+  }
+
+  // A circle per person (see personDot). One person's is outlined, as it's on their own color;
   // those who are done move to the right. Finished chores are outlined instead of filled.
   function choreBar(c) {
     const bar = el("div", c.done ? "chore done" : "chore");
     if (!c.done) bar.style.background = c.color;
     bar.style.color = c.done ? c.color : c.text;
-    const who = el("span", "who", c.members.length === 1 ? c.members[0].name : "");
-    if (c.members.length > 1) {
-      for (const m of [...c.members].sort((a, b) => a.done - b.done)) {
-        const dot = el("span", m.done ? "initial done" : "initial", [...m.name][0].toUpperCase());
-        if (!m.done) dot.style.background = m.color;
-        dot.style.color = m.done ? m.color : m.text;
-        who.append(dot);
-      }
+    const who = el("span", "who"), cls = c.members.length === 1 ? "initial solo" : "initial";
+    for (const m of [...c.members].sort((a, b) => a.done - b.done)) {
+      who.append(personDot(m.done ? `${cls} done` : cls, m, m.done));
     }
     bar.append(el("span", "name", c.chore), who);
     return bar;
@@ -640,13 +649,6 @@
     box.hidden = !on && photoShown == null;
   }
 
-  function statDot(s) {
-    const dot = el("span", "stat-dot", [...s.name][0].toUpperCase());
-    dot.style.background = s.color;
-    dot.style.color = s.text;
-    return dot;
-  }
-
   function renderStats() {
     const box = $("stats");
     box.innerHTML = "";
@@ -659,7 +661,7 @@
       const row = el("div", "streak-row"), track = el("div", "streak-track"), bar = el("div", "streak-bar");
       bar.style.setProperty("--at", streakAt(s.streak));
       bar.style.background = s.color;
-      bar.append(statDot(s));
+      bar.append(personDot("stat-dot", s));
       track.append(bar);
       row.append(el("span", "streak-days", s.streak), track);
       body.append(row);
@@ -667,7 +669,7 @@
     const recent = el("div", "recent-row");
     for (const s of data.chore_stats) {
       const one = el("span", "recent-one");
-      one.append(statDot(s), el("span", "", s.percent == null ? "–" : `${s.percent}%`));
+      one.append(personDot("stat-dot", s), el("span", "", s.percent == null ? "–" : `${s.percent}%`));
       recent.append(one);
     }
     body.append(el("h3", "recent", "Last 2 weeks"), recent);

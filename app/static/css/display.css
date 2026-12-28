@@ -144,6 +144,7 @@ body.framed { cursor: default; }
               width: calc(var(--dot) + (100% - var(--dot)) * var(--at)); }
 .stat-dot { flex: none; display: grid; place-items: center; width: var(--dot); height: var(--dot); border-radius: 50%;
             font-size: calc(var(--z) * 1.5); font-weight: 700; line-height: 1; }
+.stat-dot.avatar { padding: calc(var(--z) * .2); }
 .stats h3.recent { margin-top: calc(var(--z) * 1.2); }
 .recent-row { display: flex; flex-wrap: wrap; gap: calc(var(--z) * .5) calc(var(--z) * 1.2); }
 .recent-one { display: flex; align-items: center; gap: calc(var(--z) * .5); font-size: calc(var(--z) * 1.9); font-weight: 700; }

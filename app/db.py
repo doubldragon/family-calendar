@@ -238,6 +238,19 @@ MIGRATIONS = [
     """
     ALTER TABLE members ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0;
     """,
+    # 13: which members' chore stats the wall display shows (when it shows them at all)
+    """
+    ALTER TABLE members ADD COLUMN stats_on_display INTEGER NOT NULL DEFAULT 1;
+    """,
+    # 14: members' pictures. In their own table so listing members doesn't load them;
+    # members.avatar is new for every upload (it's in the picture's address), NULL for none
+    """
+    ALTER TABLE members ADD COLUMN avatar TEXT;
+    CREATE TABLE avatars (
+        member_id INTEGER PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+        image     BLOB NOT NULL
+    );
+    """,
 ]
 
 

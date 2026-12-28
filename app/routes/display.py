@@ -11,7 +11,7 @@ from flask import (Blueprint, Response, abort, current_app, g, jsonify, redirect
                    render_template, request, send_file, url_for)
 from werkzeug.security import generate_password_hash
 
-from .. import auth, clock, models, photos, screen, themes, weather
+from .. import auth, avatars, clock, models, photos, screen, themes, weather
 from ..colors import text_color_for
 from ..db import get_db
 
@@ -155,7 +155,8 @@ def chores():
     members = [{"id": m["id"], "name": m["name"], "color": m["color"],
                 "text": text_color_for(m["color"]), "has_pin": m["pin_hash"] is not None}
                for m in models.list_members()]
-    return render_template("chores.html", members=members, has_admin=auth.pin_is_set(),
+    return render_template("chores.html", members=members, picture_types=avatars.ACCEPT,
+                           picture_max_bytes=avatars.MAX_UPLOAD_BYTES, has_admin=auth.pin_is_set(),
                            theme=_theme(clock.today()))
 
 
@@ -212,15 +213,44 @@ def chores_view():
     tomorrow = [_chore_bar(b, shared) for b in models.chores_for_day(today + timedelta(days=1))
                 if any(mine(m["id"]) for m in b["members"])]
     _record_missed(today)
-    stats = [s | {"text": text_color_for(s["member"]["color"])}
+    stats = [s | {"text": text_color_for(s["member"]["color"]), "avatar": avatar_url(s["member"])}
              for s in models.chore_stats(today, months=1)["members"] if mine(s["member"]["id"])]
     stats.sort(key=lambda s: s["member"]["id"] != own_id)
     who = ({"name": "Admin"} if user == "admin" else
-           {"name": user["name"], "color": user["color"], "text": text_color_for(user["color"])})
+           {"name": user["name"], "color": user["color"], "text": text_color_for(user["color"]),
+            "avatar": avatar_url(user)})
     resp = current_app.make_response(render_template(
         "_chores_view.html", who=who, admin=admin, today=today, rows=rows, tomorrow=tomorrow, stats=stats))
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+@bp.route("/chores/picture", methods=["POST", "DELETE"])
+def my_picture():
+    """The signed-in member's own picture. POST: the image file itself is the body. DELETE removes it."""
+    user = auth.signed_in_user() or abort(401)
+    if user == "admin":
+        abort(403)   # not a member: there's no circle to put it in
+    image = None
+    if request.method == "POST":
+        try:
+            image = avatars.make_avatar(request.stream)
+        except avatars.AvatarError as exc:
+            return jsonify(error=str(exc)), 400
+    models.set_avatar(user["id"], image)
+    return "", 204
+
+
+@bp.app_template_global()
+def avatar_url(member):
+    """Address of a member's picture, or None. It changes with the picture, so browsers can keep it."""
+    return url_for("display.avatar", member_id=member["id"], v=member["avatar"]) if member["avatar"] else None
+
+
+@bp.route("/avatars/<int:member_id>.jpg")
+def avatar(member_id):
+    image = models.get_avatar(member_id) or abort(404)
+    return Response(image, mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 @bp.route("/api/chores")
@@ -317,21 +347,22 @@ def _record_missed(today):
 
 
 def _chore_stats(today):
-    """Everyone's streak and recent percentage, longest streak first. None when switched off."""
+    """Streak and recent percentage of the members picked on the Stats page, longest streak
+    first. None when switched off or nobody is picked."""
     if not models.stats_on_display():
         return None
     _record_missed(today)
     stats = [{"name": s["member"]["name"], "color": s["member"]["color"],
-              "text": text_color_for(s["member"]["color"]),
+              "text": text_color_for(s["member"]["color"]), "avatar": avatar_url(s["member"]),
               "streak": s["streak"], "percent": s["recent_percent"]}
-             for s in models.chore_stats(today)["members"]]
+             for s in models.chore_stats(today)["members"] if s["member"]["stats_on_display"]]
     return sorted(stats, key=lambda s: -s["streak"]) or None   # ties stay in member order
 
 
 def _chore_bar(bar, shared_color):
     """One person: their color. Several: the shared color, with each person's own for their circle."""
     members = [{"id": m["id"], "name": m["name"], "color": m["color"],
-                "text": text_color_for(m["color"]), "done": m["done"]} for m in bar["members"]]
+                "text": text_color_for(m["color"]), "avatar": avatar_url(m), "done": m["done"]} for m in bar["members"]]
     color = members[0]["color"] if len(members) == 1 else shared_color
     return {"id": bar["id"], "chore": bar["chore"], "members": members, "color": color,
             "text": text_color_for(color), "done": all(m["done"] for m in members)}

@@ -14,6 +14,27 @@
   </form>
   <p class="muted small-text">Streaks and each person's last 2 weeks, in the photo area. With photos, they take
     a turn about every 30 minutes. Without photos, they're always shown.</p>
+  {% if on_display and members %}
+  <h3>Who to show</h3>
+  <ul class="rows">
+    {% for s in members %}
+    <li class="row">
+      <form method="post" action="{{ url_for('admin.stats_display_member', member_id=s.member.id) }}" class="switch-form grow">
+        <label class="switch-line">
+          <span class="swatch" style="background: {{ s.member.color }}"></span>
+          <span class="grow">{{ s.member.name }}</span>
+          <input type="checkbox" role="switch" class="switch" name="on" {% if s.member.stats_on_display %}checked{% endif %}
+                 onchange="this.form.requestSubmit()">
+        </label>
+        <noscript><button>Save</button></noscript>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if not members | selectattr("member.stats_on_display") | list %}
+  <p class="muted small-text">Everyone is switched off, so the display shows no stats.</p>
+  {% endif %}
+  {% endif %}
 </section>
 
 {% if not members %}

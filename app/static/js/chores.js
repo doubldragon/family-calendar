@@ -13,7 +13,7 @@
 
   function api(url, options = {}) {
     const headers = { Authorization: `Bearer ${localStorage.getItem(TOKEN_KEY)}` };
-    if (options.body) headers["Content-Type"] = "application/json";
+    if (typeof options.body === "string") headers["Content-Type"] = "application/json";
     return fetch(url + location.search, { cache: "no-store", ...options, headers });
   }
 
@@ -78,7 +78,51 @@
     box.disabled = false;
   });
 
-  $("view").addEventListener("click", (e) => { if (e.target.id === "switch") signOut(); });
+  $("view").addEventListener("click", (e) => {
+    if (e.target.id === "switch") signOut();
+    if (e.target.id === "choose-picture") $("picture-file").click();
+    if (e.target.id === "remove-picture") savePicture({ method: "DELETE" });
+  });
+
+  // ----- Their picture -----
+  // #view may be redrawn at any time, so its parts are looked up when they're needed.
+  function pictureError(message) {
+    const error = document.querySelector("#picture .error");
+    if (error) { error.textContent = message; error.hidden = !message; }
+  }
+
+  async function savePicture(options) {
+    pictureError("");
+    const buttons = document.querySelectorAll("#picture button");
+    for (const b of buttons) b.disabled = true;
+    try {
+      const resp = await api(urls.pictureUrl, options);
+      if (resp.status === 401) { signOut(); return; }
+      if (resp.ok) { await load(); return; }
+      const body = await resp.json().catch(() => ({}));
+      pictureError(body.error || "Something went wrong. Try again.");
+    } catch (err) {
+      pictureError("Couldn't save. Check that you're on the home Wi-Fi and try again.");
+    }
+    for (const b of buttons) b.disabled = false;
+  }
+
+  $("picture-file").addEventListener("change", async (e) => {
+    const file = e.target.files[0], max = Number(e.target.dataset.maxBytes);
+    if (!file) return;
+    e.target.value = "";                                     // so the same photo can be picked again
+    pictureError("");
+    if (file.size > max) { pictureError(`That picture is too large. The limit is ${max / 1024 / 1024} MB.`); return; }
+    let cropped;
+    try {
+      cropped = await Cropper.open(file);
+    } catch (err) {
+      pictureError("Couldn't read that picture. Use a JPEG, PNG or WebP.");
+      return;
+    }
+    if (cropped) savePicture({ method: "POST", body: cropped });
+  });
+
   $("retry").addEventListener("click", load);
 
   // ----- Signing in -----

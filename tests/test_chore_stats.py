@@ -166,6 +166,7 @@ def page(authed_client, monkeypatch):
 def test_page_needs_the_pin(client):
     assert client.get("/admin/stats").status_code == 302
     assert client.post("/admin/stats/display", data={"on": "on"}).status_code == 302
+    assert client.post("/admin/stats/display/1").status_code == 302
     assert client.get("/api/display").json["chore_stats"] is None
 
 
@@ -179,9 +180,41 @@ def test_display_switch(authed_client):
     assert authed_client.get("/api/display").json["chore_stats"] is None     # off until switched on
     assert switch(on="on")
     assert authed_client.get("/api/display").json["chore_stats"] == [
-        {"name": "Alex", "color": "#e6194b", "text": "#ffffff", "streak": 0, "percent": None}]
+        {"name": "Alex", "color": "#e6194b", "text": "#ffffff", "avatar": None, "streak": 0, "percent": None}]
     assert not switch()
     assert authed_client.get("/api/display").json["chore_stats"] is None
+
+
+def test_pick_who_is_on_the_display(authed_client):
+    def shown():
+        stats = authed_client.get("/api/display").json["chore_stats"]
+        return stats and [s["name"] for s in stats]
+
+    def switch(url, **form):
+        return authed_client.post(url, data=form, follow_redirects=True).get_data(as_text=True)
+
+    with authed_client.application.test_request_context():
+        alex = models.create_member("Alex", "#e6194b")
+        blair = models.create_member("Blair", "#4363d8")
+    assert "Who to show" not in authed_client.get("/admin/stats").get_data(as_text=True)
+    html = switch("/admin/stats/display", on="on")
+    assert "Who to show" in html and html.count('name="on" checked') == 3
+    assert shown() == ["Alex", "Blair"]                       # everyone, until switched off
+
+    html = switch(f"/admin/stats/display/{alex}")
+    assert html.count('name="on" checked') == 2
+    assert "Alex" in html.split("Current streaks")[1]   # still on this page
+    assert shown() == ["Blair"]
+
+    switch("/admin/stats/display")                            # the choice outlasts the main switch
+    switch("/admin/stats/display", on="on")
+    assert shown() == ["Blair"]
+
+    assert "Everyone is switched off" in switch(f"/admin/stats/display/{blair}")
+    assert shown() is None
+    switch(f"/admin/stats/display/{alex}", on="on")
+    assert shown() == ["Alex"]
+    assert authed_client.post("/admin/stats/display/999").status_code == 404
 
 
 def test_display_shows_longest_streak_first(dev_app):

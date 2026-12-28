@@ -7,10 +7,14 @@
   <title>Chores</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/chore.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/chores-page.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cropper.css') }}">
   <style>:root { --theme-bg: {{ theme.bg }}; --theme-secondary: {{ theme.secondary }}; }</style>
 </head>
-<body data-view-url="{{ url_for('display.chores_view') }}" data-sign-in-url="{{ url_for('display.chores_sign_in') }}">
+<body data-view-url="{{ url_for('display.chores_view') }}" data-sign-in-url="{{ url_for('display.chores_sign_in') }}"
+      data-picture-url="{{ url_for('display.my_picture') }}">
   <div id="view" hidden></div>
+  {# Outside #view, which is redrawn when the phone comes back from choosing a photo. #}
+  <input id="picture-file" type="file" accept="{{ picture_types }}" data-max-bytes="{{ picture_max_bytes }}" hidden>
 
   <main id="picker" hidden>
     <h1>Who are you?</h1>
@@ -44,6 +48,7 @@
   <p id="offline" class="error" role="alert" hidden>Can't load your chores. Check that you're on the home Wi-Fi.
     <button type="button" id="retry">Try again</button></p>
   <noscript><p class="error">This page needs JavaScript.</p></noscript>
+  <script src="{{ url_for('static', filename='js/cropper.js') }}"></script>
   <script src="{{ url_for('static', filename='js/chores.js') }}"></script>
 </body>
 </html>

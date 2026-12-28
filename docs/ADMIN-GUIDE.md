@@ -27,6 +27,10 @@ Add each person. Every member gets a **color**, used for their calendar events a
 - Text on each color is set to black or white automatically, whichever reads better.
 - **Birthday** (optional): on the day, that date on the calendar turns into a banner in their
   color with a 🎂 and their name. The year isn't shown.
+- **Picture** (optional): set one under **Edit**, or each person can choose their own on the chores
+  page. It replaces their initial in the circles on the display and the chores page, with a ring in
+  their color. On a chore that's theirs alone, the ring is black or white so it stands out. After choosing a photo, drag it and
+  zoom to fit it in the circle. To adjust it later, choose the photo again. JPEG, PNG or WebP, up to 20 MB.
 - **PIN:** each person has their own PIN for checking off chores on their phone. They
   choose it the first time, or you can set it under **Edit**. If they forget it, set a new one or
   remove it so they can choose again. Either way they're signed out on their phone.
@@ -105,6 +109,8 @@ phone remembers you after that. **Switch** at the top signs in someone else.
 - **Tomorrow's Chores:** a preview. These can't be checked off ahead of time.
 - **Your Stats:** your streak, and how many of your chores you've done in the last 2 weeks and this
   month.
+- **Your Picture:** choose a photo to show instead of your initial. Drag it and zoom (or pinch) to fit
+  it in the circle. **Remove** goes back to your initial.
 
 A member set as an admin sees everyone's chores and stats, their own first, and can check off chores
 for anyone.
@@ -138,6 +144,10 @@ at the bottom right of the calendar:
 - **Streaks:** a bar per person, longest first, with the number of days on the left. The bar
   reaches the right edge at 30 days and stays there while the number keeps counting.
 - **Last 2 weeks:** each person's completion percentage for the 14 days up to yesterday.
+
+Under **Who to show**, switch off anyone who shouldn't be on the display. Everyone starts switched on,
+and your choices are kept while the main switch is off. People who are switched off still have their
+history saved, and still appear on the rest of the Stats page and on the chores page.
 
 With no photos the stats are always shown. With photos, they take over at the first photo change
 at least 30 minutes after they last appeared. They stay for as long as a photo does, but at least
