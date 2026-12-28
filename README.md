@@ -29,6 +29,7 @@ Needs [uv](https://docs.astral.sh/uv/).
 ```bash
 ./scripts/dev.sh                          # creates .venv on first run
 .venv/bin/python scripts/seed_dev.py      # optional: sample members, chores and calendars
+.venv/bin/python scripts/seed_dev.py --history   # optional: also add 90 days of chore history
 ```
 
 - Display: http://localhost:5050/display

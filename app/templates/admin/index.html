@@ -11,6 +11,10 @@
     <h2>Chores</h2>
     <p>{% if chore_count %}{{ chore_count }} chore{{ "s" if chore_count != 1 }}{% else %}Rotating and specific-date tasks{% endif %}</p>
   </a>
+  <a class="card tile" href="{{ url_for('admin.stats') }}">
+    <h2>Chore stats</h2>
+    <p>Streaks and monthly success</p>
+  </a>
   <a class="card tile" href="{{ url_for('admin.calendars') }}">
     <h2>Calendars</h2>
     {% set failing = calendars | selectattr("last_error") | list %}

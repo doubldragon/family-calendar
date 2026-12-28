@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_circle.html" import circle %}
 {% block title %}Edit {{ member.name }}{% endblock %}
 {% block content %}
 <p><a href="{{ url_for('admin.members') }}">← Family members</a></p>
@@ -6,5 +7,66 @@
   <h1>Edit {{ member.name }}</h1>
   {% set submit_label = "Save" %}
   {% include "admin/_member_form.html" %}
+</section>
+
+<section class="card">
+  <h2>Picture</h2>
+  <div class="picture-line">
+    {{ circle(member.name, member.color, text, avatar_url(member), "member-circle") }}
+    <p class="muted">Shown instead of {{ member.name }}'s initial. You can move and zoom the photo
+      after choosing it. They can also choose one on the chores page.</p>
+  </div>
+  <form method="post" action="{{ url_for('admin.member_picture', member_id=member.id) }}" enctype="multipart/form-data" class="member-form" id="picture-form">
+    <label class="grow">Photo
+      <input name="picture" type="file" accept="{{ picture_types }}" required>
+    </label>
+    <noscript><button class="primary">Save picture</button></noscript>
+    {% if member.avatar %}<button name="remove" value="1" class="button" formnovalidate>Remove picture</button>{% endif %}
+  </form>
+  <p id="picture-error" class="color-warning" role="alert" hidden>Couldn't read that picture. Use a JPEG, PNG or WebP.</p>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cropper.css') }}">
+  <script src="{{ url_for('static', filename='js/cropper.js') }}"></script>
+  <script>
+    // Position the photo first, then upload the result in its place.
+    document.getElementById("picture-form").picture.addEventListener("change", async (e) => {
+      const input = e.target, error = document.getElementById("picture-error");
+      if (!input.files[0]) return;
+      error.hidden = true;
+      let cropped = null;
+      try { cropped = await Cropper.open(input.files[0]); } catch (err) { error.hidden = false; }
+      if (!cropped) { input.value = ""; return; }
+      const files = new DataTransfer();
+      files.items.add(new File([cropped], "picture.jpg", { type: "image/jpeg" }));
+      input.files = files.files;
+      input.form.requestSubmit();
+    });
+  </script>
+</section>
+
+<section class="card">
+  <h2>PIN</h2>
+  <p class="muted">{% if member.pin_hash %}{{ member.name }} has a PIN. Changing or removing it signs them out on their phone.
+    {%- else %}{{ member.name }} has no PIN yet. Set one here, or they can choose their own on the chores page.{% endif %}</p>
+  <form method="post" action="{{ url_for('admin.member_pin', member_id=member.id) }}" class="member-form">
+    <label class="grow">New PIN (4–8 digits)
+      <input name="pin" type="password" inputmode="numeric" pattern="\d{4,8}" autocomplete="new-password" required>
+    </label>
+    <button class="primary">Set PIN</button>
+    {% if member.pin_hash %}<button name="remove" value="1" class="button" formnovalidate>Remove PIN</button>{% endif %}
+  </form>
+</section>
+
+<section class="card">
+  <form method="post" action="{{ url_for('admin.member_admin', member_id=member.id) }}" class="switch-form">
+    <label class="switch-line">
+      <span class="grow">Admin</span>
+      <input type="checkbox" role="switch" class="switch" name="on" {% if member.is_admin %}checked{% endif %}
+             {% if not member.pin_hash %}disabled{% endif %} onchange="this.form.requestSubmit()">
+    </label>
+    <noscript><button class="primary">Save</button></noscript>
+  </form>
+  <p class="muted small-text">{% if member.pin_hash %}{{ member.name }}'s own PIN gives them the admin view: on the chores page,
+    everyone's chores and stats, and checking off chores for anyone. These settings pages still need the admin PIN.
+    {%- else %}Set a PIN for {{ member.name }} first.{% endif %}</p>
 </section>
 {% endblock %}

@@ -1,0 +1,8 @@
+{# A member's circle: their picture ringed in their color, or their initial. avatar is the picture's address, or none. #}
+{% macro circle(name, color, text, avatar, class="initial") -%}
+{% if avatar -%}
+<span class="{{ class }} avatar" role="img" aria-label="{{ name }}" title="{{ name }}" style="background: url('{{ avatar }}') center / cover no-repeat content-box, {{ color }}"></span>
+{%- else -%}
+<span class="{{ class }}" role="img" aria-label="{{ name }}" title="{{ name }}" style="background: {{ color }}; color: {{ text }}">{{ name[0] | upper }}</span>
+{%- endif %}
+{%- endmacro %}

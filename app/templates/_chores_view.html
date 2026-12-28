@@ -1,0 +1,59 @@
+{# The signed-in part of the chores page, loaded by chores.js. One member's chores, or everyone's for an admin. #}
+{% from "_circle.html" import circle %}
+{% macro bar(c, members) %}
+<span class="chore" style="background: {{ c.color }}; color: {{ c.text }}">
+  <span class="name">{{ c.chore }}</span>
+  <span class="who">
+    {%- for m in members %}{{ circle(m.name, m.color, m.text, m.avatar, "initial solo" if members | length == 1 else "initial") }}{% endfor -%}
+  </span>
+</span>
+{% endmacro %}
+{% macro percent(value) %}{% if value is none %}–{% else %}{{ value }}%{% endif %}{% endmacro %}
+<header class="who-bar"{% if who.color %} style="background: {{ who.color }}; color: {{ who.text }}"{% endif %}>
+  <span class="who-name">{{ who.name }}{% if admin and who.color %} <small>Admin</small>{% endif %}</span>
+  <button type="button" id="switch">Switch</button>
+</header>
+<main data-date="{{ today.isoformat() }}">
+  <p class="error" role="alert" hidden></p>
+  <h1>Today's Chores</h1>
+  {% for c, m in rows %}
+  <label class="row">
+    <input type="checkbox" autocomplete="off" data-url="{{ url_for('display.chore_done', chore_id=c.id) }}"
+           data-member="{{ m.id }}"{{ " checked" if m.done }}>
+    {{ bar({"chore": c.chore, "color": m.color, "text": m.text}, [m]) }}
+  </label>
+  {% else %}
+  <p class="empty">No chores today</p>
+  {% endfor %}
+
+  <h1>Tomorrow's Chores</h1>
+  {% for c in tomorrow %}
+  <div class="row">{{ bar(c, c.members) }}</div>
+  {% else %}
+  <p class="empty">No chores tomorrow</p>
+  {% endfor %}
+
+  <section id="stats">
+    <h1>{{ "Stats" if admin else "Your Stats" }}</h1>
+    {% for s in stats %}
+    {% if admin %}<h2>{{ circle(s.member.name, s.member.color, s.text, s.avatar) }} {{ s.member.name }}</h2>{% endif %}
+    <dl class="stats">
+      <div><dt>Streak</dt><dd>{{ s.streak }} day{{ "s" if s.streak != 1 }}</dd></div>
+      <div><dt>Last 2 weeks</dt><dd>{{ percent(s.recent_percent) }}</dd></div>
+      <div><dt>{{ today.strftime("%B") }}</dt><dd>{{ percent(s.months[0].percent) }}</dd></div>
+    </dl>
+    {% endfor %}
+  </section>
+
+  {% if who.color %}
+  <section id="picture">
+    <h1>Your Picture</h1>
+    <div class="picture-line">
+      {{ circle(who.name, who.color, who.text, who.avatar, "my-circle") }}
+      <button type="button" id="choose-picture">{{ "Change" if who.avatar else "Choose a photo" }}</button>
+      {% if who.avatar %}<button type="button" id="remove-picture">Remove</button>{% endif %}
+    </div>
+    <p class="error" role="alert" hidden></p>
+  </section>
+  {% endif %}
+</main>

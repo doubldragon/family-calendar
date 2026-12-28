@@ -1,5 +1,6 @@
 """Data access helpers."""
 
+import secrets
 from datetime import date, datetime, timedelta
 
 from . import chores as rules
@@ -57,6 +58,41 @@ def update_member(member_id, name, color, birthday=None):
     db.execute("UPDATE members SET name = ?, color = ?, birthday = ? WHERE id = ?",
                (name, color, birthday, member_id))
     db.commit()
+
+
+def set_member_pin(member_id, pin_hash):
+    """The member's own PIN, already hashed. None removes it, and with it being
+    an admin: anyone can choose a PIN for a member who has none."""
+    db = get_db()
+    db.execute("UPDATE members SET pin_hash = ?, is_admin = is_admin AND ? WHERE id = ?",
+               (pin_hash, pin_hash is not None, member_id))
+    db.commit()
+
+
+def set_member_admin(member_id, on: bool) -> bool:
+    """Make the member an admin, or not. False if they have no PIN."""
+    db = get_db()
+    cur = db.execute("UPDATE members SET is_admin = ? WHERE id = ? AND (pin_hash IS NOT NULL OR NOT ?)",
+                     (on, member_id, on))
+    db.commit()
+    return cur.rowcount == 1
+
+
+def set_avatar(member_id, image: bytes | None):
+    """The member's picture, from avatars.make_avatar(). None removes it."""
+    db = get_db()
+    with db:
+        if image is None:
+            db.execute("DELETE FROM avatars WHERE member_id = ?", (member_id,))
+        else:
+            db.execute("INSERT OR REPLACE INTO avatars (member_id, image) VALUES (?, ?)", (member_id, image))
+        db.execute("UPDATE members SET avatar = ? WHERE id = ?",
+                   (secrets.token_hex(8) if image else None, member_id))
+
+
+def get_avatar(member_id) -> bytes | None:
+    row = get_db().execute("SELECT image FROM avatars WHERE member_id = ?", (member_id,)).fetchone()
+    return row["image"] if row else None
 
 
 def birthday_in(birthday: date, year: int) -> date:
@@ -355,6 +391,82 @@ def record_chore_history(today: date) -> int:
         db.execute("UPDATE settings SET value = ? WHERE key = 'chore_history_through'",
                    (yesterday.isoformat(),))
     return added
+
+
+RECENT_DAYS = 14   # the wall display's completion percentage
+
+
+def chore_stats(today: date, months: int = 6):
+    """Each member's streak and monthly success, from the chore history.
+
+    {"months": [first of month, newest first],
+     "members": [{"member": row, "streak": days, "recent_percent": last RECENT_DAYS days,
+                  "months": [{"done", "assigned", "percent"}]}]}
+
+    Only complete days count: from chore_history_start to yesterday. The percentage is rounded
+    down, so 100 means nothing was missed; it's None for a time without chores. The streak is
+    the days in a row with every chore done. Days without chores are passed over. Today counts
+    once everything is done, and doesn't end the streak before that.
+    """
+    start = date.fromisoformat(get_setting("chore_history_start"))
+    month, shown = today.replace(day=1), []
+    while len(shown) < months and (not shown or month >= start.replace(day=1)):
+        shown.append(month)
+        month = (month - timedelta(days=1)).replace(day=1)
+
+    db = get_db()
+    window = (start.isoformat(), today.isoformat())
+    counts = {(r["member_id"], r["month"]): (r["done"], r["assigned"]) for r in db.execute(
+        "SELECT member_id, substr(date, 1, 7) AS month, COUNT(completed_at) AS done, COUNT(*) AS assigned"
+        " FROM chore_history WHERE date >= ? AND date < ? GROUP BY member_id, month", window)}
+    past_days = {}   # member id: [row per day with chores], newest day first
+    for r in db.execute(
+            "SELECT member_id, date, COUNT(completed_at) AS done, COUNT(*) AS assigned FROM chore_history"
+            " WHERE date >= ? AND date < ? GROUP BY member_id, date ORDER BY date DESC", window):
+        past_days.setdefault(r["member_id"], []).append(r)
+    todays = {}
+    for bar in chores_for_day(today):
+        for m in bar["members"]:
+            todays.setdefault(m["id"], []).append(m["done"])
+
+    def percent(done, assigned):
+        return done * 100 // assigned if assigned else None
+
+    def month_stats(member_id, first):
+        done, assigned = counts.get((member_id, f"{first:%Y-%m}"), (0, 0))
+        return {"done": done, "assigned": assigned, "percent": percent(done, assigned)}
+
+    def recent_percent(member_id):
+        since = (today - timedelta(days=RECENT_DAYS)).isoformat()
+        days = [r for r in past_days.get(member_id, []) if r["date"] >= since]
+        return percent(sum(r["done"] for r in days), sum(r["assigned"] for r in days))
+
+    def streak(member_id):
+        perfect = [r["done"] == r["assigned"] for r in past_days.get(member_id, [])]
+        past = perfect.index(False) if False in perfect else len(perfect)
+        return past + (member_id in todays and all(todays[member_id]))
+
+    return {"months": shown,
+            "members": [{"member": m, "streak": streak(m["id"]),
+                         "recent_percent": recent_percent(m["id"]),
+                         "months": [month_stats(m["id"], first) for first in shown]}
+                        for m in list_members()]}
+
+
+def stats_on_display() -> bool:
+    """Whether the wall display shows chore stats (switched on the admin Stats page)."""
+    return get_setting("display_chore_stats") == "1"
+
+
+def set_stats_on_display(on: bool):
+    set_setting("display_chore_stats", "1" if on else "0")
+
+
+def set_member_stats_on_display(member_id, on: bool):
+    """Whether this member is among the stats on the wall display. Other pages show them either way."""
+    db = get_db()
+    db.execute("UPDATE members SET stats_on_display = ? WHERE id = ?", (on, member_id))
+    db.commit()
 
 
 def upcoming_dated_chores(today: date, days: int):

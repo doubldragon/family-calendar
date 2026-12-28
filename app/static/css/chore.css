@@ -8,12 +8,17 @@
 .chore .initial { display: grid; place-items: center; width: calc(var(--s) * 3 * var(--chore-scale)); aspect-ratio: 1;
                   border-radius: 50%; line-height: 1;
                   font-size: calc(var(--s) * 1.5 * var(--chore-scale)); font-weight: 700; }
+/* A picture instead of the initial: a ring of the person's color shows around it. */
+.initial.avatar { padding: calc(var(--s) * .2 * var(--chore-scale)); }
+/* On a bar in the person's own color: an outline in the bar's text color, so the circle stands out. */
+.initial.solo { padding: 0; border: calc(var(--s) * .2 * var(--chore-scale)) solid currentColor; }
 /* A person who's done their part of a shared chore: a pressed-in circle, 60% lighter than
-   whatever is behind it, with the initial in their color (set by display.js). */
+   whatever is behind it, with the initial in their color, or their
+   picture faded (set by display.js). */
 .chore .initial.done { background: rgb(255 255 255 / .6);
                        box-shadow: inset 0 calc(var(--s) * .15) calc(var(--s) * .4) rgb(0 0 0 / .4); }
-/* Finished: an outline in the bar's color (set as the text color), with the chore and the
-   person's name crossed out. Initials on a shared chore aren't crossed out. */
+/* Finished: an outline in the bar's color (set as the text color), with the chore
+   crossed out. */
 .chore.done { background: transparent; border: calc(var(--s) * .25) solid currentColor;
               padding: 0 calc(var(--s) * .95); }   /* less the border, so text lines up with filled bars */
-.chore.done .name, .chore.done .who:not(:has(.initial)) { text-decoration: line-through; }
+.chore.done .name { text-decoration: line-through; }

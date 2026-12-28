@@ -24,7 +24,7 @@
       <section class="weather" id="weather" hidden></section>
       <h2>Today's Chores</h2>
       <div class="chores" id="chores"></div>
-      <section class="photo" id="photo" hidden></section>
+      <section class="photo" id="photo" hidden><div class="stats" id="stats"></div></section>
     </aside>
     <div class="status" id="status" hidden>Can't reach the server. Showing the last update.</div>
   </div>
@@ -35,6 +35,7 @@
       qrUrl: {{ url_for('display.chores_qr') | tojson }},
       refreshSeconds: {{ refresh_seconds | tojson }},
       photoSeconds: {{ photo_seconds | tojson }},
+      statsSeconds: {{ stats_seconds | tojson }},
       themePreview: {{ theme_preview | tojson }},
       dev: {{ dev | tojson }},
     };

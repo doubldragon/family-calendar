@@ -15,7 +15,9 @@
     {% for m in members %}
     <li class="row">
       <span class="swatch" style="background: {{ m.color }}"></span>
-      <span class="grow">{{ m.name }}{% if m.birthday %} <span class="muted">· 🎂 {{ m.birthday | birthday }}</span>{% endif %}</span>
+      <span class="grow">{{ m.name }}{% if m.birthday %} <span class="muted">· 🎂 {{ m.birthday | birthday }}</span>{% endif %}
+        {%- if not m.pin_hash %} <span class="muted">· no PIN</span>{% endif %}
+        {%- if m.is_admin %} <span class="muted">· admin</span>{% endif %}</span>
       <form method="post" action="{{ url_for('admin.move_member', member_id=m.id) }}" class="inline">
         <button name="direction" value="up" class="icon" title="Move up" {% if loop.first %}disabled{% endif %}>▲</button>
         <button name="direction" value="down" class="icon" title="Move down" {% if loop.last %}disabled{% endif %}>▼</button>

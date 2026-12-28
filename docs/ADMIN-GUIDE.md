@@ -27,6 +27,17 @@ Add each person. Every member gets a **color**, used for their calendar events a
 - Text on each color is set to black or white automatically, whichever reads better.
 - **Birthday** (optional): on the day, that date on the calendar turns into a banner in their
   color with a 🎂 and their name. The year isn't shown.
+- **Picture** (optional): set one under **Edit**, or each person can choose their own on the chores
+  page. It replaces their initial in the circles on the display and the chores page, with a ring in
+  their color. On a chore that's theirs alone, the ring is black or white so it stands out. After choosing a photo, drag it and
+  zoom to fit it in the circle. To adjust it later, choose the photo again. JPEG, PNG or WebP, up to 20 MB.
+- **PIN:** each person has their own PIN for checking off chores on their phone. They
+  choose it the first time, or you can set it under **Edit**. If they forget it, set a new one or
+  remove it so they can choose again. Either way they're signed out on their phone.
+- **Admin:** a switch under **Edit**, for members who have a PIN. Their own PIN
+  then gives them the admin view. On the chores page that's everyone's chores and stats, and
+  checking off chores for anyone. Make sure they're the one who
+  knows that PIN. Removing the PIN turns this off. These settings pages still need the admin PIN.
 - **Shared color:** set at the bottom of the page. It's used for everything that isn't one
   person's: events from shared calendars, chores with more than one person, and vacations. It
   must stand apart from the members' colors too. Until you choose one, it's gray.
@@ -90,20 +101,59 @@ Scan the **QR code** on the calendar with a phone on your home Wi-Fi, or open `/
 same address as the admin page, e.g. `http://192.168.1.50:5000/chores`. Bookmark it or add it to
 the phone's home screen to skip the scan next time.
 
-- **Today's Chores:** tap a chore to check it off, and tap again to undo. A shared chore has a
-  row for each person, so everyone checks off their own part.
+The first time, tap your name and enter your PIN, or create one if you don't have one yet. The
+phone remembers you after that. **Switch** at the top signs in someone else.
+
+- **Today's Chores:** your own chores. Tap one to check it off, and tap again to undo. On a shared
+  chore, everyone checks off their own part.
 - **Tomorrow's Chores:** a preview. These can't be checked off ahead of time.
+- **Your Stats:** your streak, and how many of your chores you've done in the last 2 weeks and this
+  month.
+- **Your Picture:** choose a photo to show instead of your initial. Drag it and zoom (or pinch) to fit
+  it in the circle. **Remove** goes back to your initial.
+
+A member set as an admin sees everyone's chores and stats, their own first, and can check off chores
+for anyone.
+
+**Admin**, below the names, does the same with the admin PIN. It shows everyone's chores and stats, and can check
+off chores for anyone, such as a child without a phone. It asks for the PIN again after 30 days.
 
 The calendar follows within about 10 seconds. A finished chore is crossed out, changes
 from a solid bar to an outline, and moves to the bottom of Today's Chores. On a shared chore,
 each person's circle moves to the right and looks pressed in when they're done. The chore is
 finished once everyone is.
 
-There's no PIN on this page: anyone on your home network can check off any chore.
+Until someone has a PIN, anyone on your home network can choose one for them. If that happens,
+remove it on their Edit page.
 
-Each night the Pi also saves which of the day's chores weren't checked off, so completion
-percentages can be added later. Nothing shows this history yet. It's kept even if you delete the
-chore or the person.
+Each night the Pi also saves which of the day's chores weren't checked off. This history is kept
+even if you delete the chore or the person.
+
+### Stats
+
+The **Stats** page shows how everyone is doing:
+
+- **Current streaks:** days in a row with every chore done. Days without chores, including
+  vacations, don't add to a streak or end it. Today counts once all of today's chores are done.
+- **Monthly success:** the share of each person's chores that were checked off, for up to the last
+  6 months. Today isn't included until it's over.
+
+Turn on **Show chore stats on the display** at the top of the page to put them in the photo area,
+at the bottom right of the calendar:
+
+- **Streaks:** a bar per person, longest first, with the number of days on the left. The bar
+  reaches the right edge at 30 days and stays there while the number keeps counting.
+- **Last 2 weeks:** each person's completion percentage for the 14 days up to yesterday.
+
+Under **Who to show**, switch off anyone who shouldn't be on the display. Everyone starts switched on,
+and your choices are kept while the main switch is off. People who are switched off still have their
+history saved, and still appear on the rest of the Stats page and on the chores page.
+
+With no photos the stats are always shown. With photos, they take over at the first photo change
+at least 30 minutes after they last appeared. They stay for as long as a photo does, but at least
+2 minutes and at most 5, and then the next photo follows.
+
+Only today's chores can be checked off, so one that was done but not checked counts as missed.
 
 The QR code sits in the last day on the calendar that has no events, so it moves around. It only
 works on your home network, because it points to the Pi's IP address.

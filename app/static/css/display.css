@@ -126,6 +126,29 @@ body.framed { cursor: default; }
              opacity: 0; transition: opacity 1.5s ease; }
 .photo img.on { opacity: 1; }
 
+/* ---------- Chore stats (take turns with the photos, or fill in when there are none) ---------- */
+.stats { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end;
+         padding: 0 calc(var(--u) * 1.8) calc(var(--u) * 1.8); opacity: 0; transition: opacity 1.5s ease; }
+.photo.stats-on .stats { opacity: 1; }
+.photo.stats-on img { opacity: 0; }
+/* --z: the size unit, shrunk by display.js (--stats-scale) when a big family doesn't fit */
+.stats-body { --stats-scale: 1; --z: calc(var(--s) * var(--stats-scale)); --dot: calc(var(--z) * 2.8);
+              flex: none; color: var(--text); }
+.stats h3 { margin: 0 0 calc(var(--z) * .5); font-size: calc(var(--z) * 1.9); line-height: 1.2; color: var(--heading); }
+.streak-row { display: flex; align-items: center; gap: calc(var(--z) * .8); margin-bottom: calc(var(--z) * .5); }
+.streak-days { flex: none; min-width: calc(var(--digits) * 1ch); text-align: right; font-size: calc(var(--z) * 1.9); font-weight: 700;
+               line-height: 1; font-variant-numeric: tabular-nums; }
+.streak-track { flex: 1; min-width: 0; }
+/* From just the circle (0 days) to the full width; --at (0 to 1) is set by display.js. */
+.streak-bar { display: flex; justify-content: flex-end; border-radius: 999px;
+              width: calc(var(--dot) + (100% - var(--dot)) * var(--at)); }
+.stat-dot { flex: none; display: grid; place-items: center; width: var(--dot); height: var(--dot); border-radius: 50%;
+            font-size: calc(var(--z) * 1.5); font-weight: 700; line-height: 1; }
+.stat-dot.avatar { padding: calc(var(--z) * .2); }
+.stats h3.recent { margin-top: calc(var(--z) * 1.2); }
+.recent-row { display: flex; flex-wrap: wrap; gap: calc(var(--z) * .5) calc(var(--z) * 1.2); }
+.recent-one { display: flex; align-items: center; gap: calc(var(--z) * .5); font-size: calc(var(--z) * 1.9); font-weight: 700; }
+
 .status { position: absolute; bottom: calc(var(--u) * 1); left: 50%; transform: translateX(-50%); z-index: 10;
           padding: calc(var(--u) * .6) calc(var(--u) * 1.4); border-radius: 999px; background: #7f1d1d;
           color: #fff; font-size: calc(var(--u) * 1.6); font-weight: 600; }

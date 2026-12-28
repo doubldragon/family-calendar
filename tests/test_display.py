@@ -184,6 +184,18 @@ def test_seed_script(tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM members").fetchone()[0] == 4
     assert conn.execute("SELECT COUNT(*) FROM events_cache").fetchone()[0] > 10
 
+    # --history fills in past days without touching the rest, and is safe to repeat.
+    count = lambda where="1": conn.execute(f"SELECT COUNT(*) FROM chore_history WHERE {where}").fetchone()[0]
+    assert count() == 0
+    assert run("--history", "28").returncode == 0
+    total = count()
+    assert total == 28 * 2 + 4 * (2 + 1 + 2)           # 2 daily chores; trash 2x, vacuum 1x, laundry 2x a week
+    assert 0 < count("completed_at IS NULL") < total
+    assert count("date >= date('now', 'localtime')") == 0
+    assert run("--history", "28").returncode == 0
+    assert count() == total
+    assert conn.execute("SELECT COUNT(*) FROM members").fetchone()[0] == 4
+
 
 # --- Layout (display.js, run under Node) ----------------------------------------
 
@@ -373,6 +385,12 @@ def test_api_birthdays(dev_app):
     assert d["events"] == []                                       # a banner, not an event
     assert d["birthdays_today"] == ["Alex", "Casey"]
     assert dev_app.test_client().get("/api/display?date=2026-12-09").json["birthdays_today"] == []
+
+
+@needs_node
+def test_streak_bar_and_stats_turn():
+    assert run_js("[0, 15, 30, 45].map(L.streakAt)") == [0, 0.5, 1, 1]
+    assert run_js("[60, 120, 240, 420, 3600].map(L.statsHoldSeconds)") == [120, 120, 240, 300, 300]
 
 
 @needs_node
